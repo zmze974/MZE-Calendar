@@ -2,7 +2,7 @@
 
 > Un client d'emploi du temps universitaire open source (`.ics` / ADE), ultra-rapide, minimaliste et hors-ligne, pensé par et pour les étudiants.
 
-**V0.0.1** · Windows (`.exe` / `.msi`) et Android (`.apk`) · Licence MIT
+**V0.0.2** · Windows (`.exe` / `.msi`) et Android (`.apk`) · Licence MIT
 
 ## Fonctionnalités
 
@@ -79,7 +79,7 @@ Dans le dossier de données de l'application (`app_data_dir`) :
 - `settings.json` : lien `.ics` et thème ;
 - `schedule_cache.json` : dernier emploi du temps téléchargé avec succès.
 
-## Limites connues (V0.0.1)
+## Limites connues (V0.0.x)
 
 - Les événements récurrents (`RRULE`) ne sont pas développés : ADE et la plupart des exports universitaires n'en utilisent pas.
 - Les liens `http://` (non chiffrés) sont bloqués par Android ; utilise un lien `https://`.
@@ -87,11 +87,11 @@ Dans le dossier de données de l'application (`app_data_dir`) :
 
 ## Feuille de route / Roadmap
 
-La V0.0.1 reste volontairement simple et légère : Windows (`.exe` / `.msi`) et Android (`.apk`). Les évolutions ci-dessous sont prévues pour les versions suivantes, sans ordre de priorité figé.
+La série V0.0.x reste volontairement simple et légère : Windows (`.exe` / `.msi`) et Android (`.apk`). Les évolutions ci-dessous sont prévues pour les versions suivantes, sans ordre de priorité figé.
 
 ### Accessibilité (a11y)
 Prise en charge complète de **TalkBack** (Android), **VoiceOver** (iOS) et de la **navigation clavier** sur PC.
-Le socle est déjà en place dans la V0.0.1 : boutons nommés pour les lecteurs d'écran, jours de la semaine annoncés avec leur date complète, panneau de réglages en `<dialog>` natif (focus et touche Échap gérés), contour de focus visible, raccourcis clavier `←` / `→` (jour précédent / suivant) et `T` (aujourd'hui), animations réduites si le système le demande.
+Le socle est déjà en place depuis la V0.0.1 : boutons nommés pour les lecteurs d'écran, jours de la semaine annoncés avec leur date complète, panneau de réglages en `<dialog>` natif (focus et touche Échap gérés), contour de focus visible, raccourcis clavier `←` / `→` (jour précédent / suivant) et `T` (aujourd'hui), animations réduites si le système le demande.
 
 ### Widgets d'accueil et d'écran verrouillé
 Afficher le **prochain cours** ou la **journée** en un coup d'œil, sans ouvrir l'application, sur Android puis iOS.

@@ -1,7 +1,7 @@
 {
   "name": "mze-calendar",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Client d'emploi du temps universitaire (.ics / ADE) open source, rapide et hors-ligne.",
   "license": "MIT",
   "scripts": {
