@@ -1,0 +1,19 @@
+{
+  "name": "mze-calendar",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Client d'emploi du temps universitaire (.ics / ADE) open source, rapide et hors-ligne.",
+  "license": "MIT",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon app-icon.png",
+    "android:init": "tauri android init",
+    "android:dev": "tauri android dev",
+    "android:build": "tauri android build --apk"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}

@@ -1,0 +1,9 @@
+node_modules/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.keystore
+*.jks
+.DS_Store
+
+# iOS hors périmètre V0.0.1
+src-tauri/icons/ios/
