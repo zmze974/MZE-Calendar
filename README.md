@@ -1,46 +1,126 @@
+<div align="center">
+
+<img src="docs/logo.png" width="128" alt="Logo MZE Calendar : un paille-en-queue blanc sur fond bleu">
+
 # MZE Calendar
 
-> Un client d'emploi du temps universitaire open source (`.ics` / ADE), ultra-rapide, minimaliste et hors-ligne, pensé par et pour les étudiants.
+**Ton emploi du temps universitaire (.ics / ADE), rapide, minimaliste et disponible hors-ligne.**
 
-**V0.0.4** · Windows (`.exe` / `.msi`) et Android (`.apk`) · Licence MIT
+[![Rust](https://img.shields.io/badge/Rust-stable-0A84FF?logo=rust&logoColor=white)](https://www.rust-lang.org)
+[![Tauri v2](https://img.shields.io/badge/Tauri-v2-0A84FF?logo=tauri&logoColor=white)](https://v2.tauri.app)
+[![Licence MIT](https://img.shields.io/badge/licence-MIT-0A84FF)](LICENSE)
+[![Windows | Android](https://img.shields.io/badge/plateformes-Windows%20%7C%20Android-0A84FF)](#télécharger)
+[![Release](https://img.shields.io/github/v/release/zmze974/MZE-Calendar?color=0A84FF&label=release)](https://github.com/zmze974/MZE-Calendar/releases/latest)
+
+<a id="télécharger"></a>
+[![Télécharger pour Android (.apk)](https://img.shields.io/badge/Android-.apk-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/zmze974/MZE-Calendar/releases/latest)
+[![Télécharger pour Windows (.exe)](https://img.shields.io/badge/Windows-.exe-004CE1?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zmze974/MZE-Calendar/releases/latest)
+[![Télécharger pour Windows (.msi)](https://img.shields.io/badge/Windows-.msi-004CE1?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zmze974/MZE-Calendar/releases/latest)
+
+[Aperçu](#aperçu) · [Fonctionnalités](#fonctionnalités) · [Feuille de route](#feuille-de-route) · [Confidentialité & RGPD](#confidentialité--rgpd) · [Charte graphique](docs/BRAND.md) · [Releases](https://github.com/zmze974/MZE-Calendar/releases)
+
+</div>
+
+---
+
+## Aperçu
+
+<table>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screenshots/onboarding.jpg" width="260" alt="Écran d'accueil : coller son lien .ics"><br><sub><b>Onboarding</b></sub></td>
+    <td align="center" width="50%"><img src="docs/screenshots/day-dark.jpg" width="260" alt="Vue jour en thème sombre, avec le cours en cours mis en évidence"><br><sub><b>Vue jour — sombre</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center" width="50%"><img src="docs/screenshots/day-light.jpg" width="260" alt="Vue jour en thème clair"><br><sub><b>Vue jour — clair</b></sub></td>
+    <td align="center" width="50%"><img src="docs/screenshots/settings.jpg" width="260" alt="Réglages : lien .ics, thème et dernière synchronisation"><br><sub><b>Réglages</b></sub></td>
+  </tr>
+</table>
+
+<sub>Captures réalisées avec des cours de démonstration.</sub>
+
+## Pourquoi MZE Calendar ?
+
+| | |
+|---|---|
+| ⚡ **Instantané** | L'emploi du temps s'affiche depuis le cache local, avant même le réseau |
+| 📴 **Hors-ligne** | Pas de réseau ? Les derniers cours restent visibles, jamais effacés |
+| 🔒 **Privé** | Aucun compte, aucun serveur, aucun traçage : tout reste sur ton appareil |
+| 🎓 **Universel** | Tout lien `.ics` : ADE, Celcat, Hyperplanning… |
+| 🪶 **Léger** | Application native Tauri : installeur Windows d'environ 2 Mo |
+| 🎨 **Épuré** | Design minimaliste inspiré d'iOS, thèmes sombre et clair |
 
 ## Fonctionnalités
 
-- Colle ton lien `.ics` (ADE, Celcat, Hyperplanning…) une seule fois.
-- Affichage instantané depuis le cache local, même sans réseau.
-- Rafraîchissement manuel (bouton ou tirer vers le bas) et automatique si le cache a plus de 30 min.
-- Si le réseau échoue, le cache n'est jamais écrasé : indicateur « Hors ligne — dernière maj : HH:MM ».
-- Barre de semaine, vue jour en cartes, cours en cours mis en évidence, couleur stable par matière.
-- Thème sombre (par défaut) ou clair.
+- **Onboarding en un lien** : colle ton lien `.ics`, avec une aide pas à pas « Comment trouver mon lien ? ».
+- **Vue semaine et vue jour** : cartes claires avec horaires, matière, type (CM / TD / TP), salle et enseignant.
+- **Cours en cours** mis en évidence avec sa progression, pauses et chevauchements signalés.
+- **Couleur par matière**, toujours la même d'une semaine à l'autre.
+- **Synchronisation** : bouton, geste « tirer pour actualiser », et automatique au-delà de 30 minutes.
+- **Hors-ligne** : en cas d'échec réseau, indicateur discret « Hors ligne — dernière maj : HH:MM ».
+- **Pastille « Aujourd'hui »** pour revenir au jour même, gestes de balayage pour changer de jour.
+- **Thème sombre ou clair**, écran de lancement animé, prise en charge du poinçon caméra et de la barre gestuelle Android.
 
-## Arborescence
+## Confidentialité & RGPD
+
+MZE Calendar est conçu pour ne collecter **aucune donnée personnelle**.
+
+| | |
+|---|---|
+| **Aucun serveur MZE** | L'application fonctionne entièrement en local : pas de compte, pas de mesure d'audience, pas de publicité |
+| **Données locales uniquement** | `settings.json` (ton lien `.ics` et ton thème), `schedule_cache.json` (dernier emploi du temps), `homework.json` (devoirs, à partir de la v0.2.0) |
+| **Une seule connexion** | Une requête HTTPS directe vers le serveur de ton établissement (celui de ton lien `.ics`). Comme pour toute connexion, ce serveur voit ton adresse IP et l'identifiant `MZE-Calendar/<version>` |
+| **Effacement** | Remplace ton lien dans les réglages ou désinstalle l'application pour tout supprimer. Un bouton « Réinitialiser mes données » arrive en v0.0.5 |
+
+Les fichiers d'installation sont distribués via GitHub Releases, soumis à la [politique de confidentialité de GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement).
+
+## Feuille de route
+
+Priorité : une version très propre et utilisable au quotidien, puis les fonctionnalités une par une.
+
+| Version | Contenu |
+|---|---|
+| **v0.0.1 → v0.0.4** ✅ | Base Windows + Android, cache hors-ligne, correctif TLS des serveurs ADE, pastille « Aujourd'hui », écran de lancement, aide pour trouver son lien |
+| **v0.0.5** | Keystore Android définitif (mises à jour sans désinstaller), vérification antivirus / faux positifs, encart **Confidentialité & RGPD** dans les réglages, logo officiel, pastille en rouge accessible |
+| **v0.0.6** | **Accessibilité complète** : TalkBack, VoiceOver, annonces `aria-live`, focus clavier, `prefers-reduced-motion` |
+| **v0.1.0** | **Multi-agendas** (nom et couleur par personne, afficher / masquer) + options : masquer les cours terminés, afficher sam / dim, appui long pour copier / partager un cours |
+| **v0.2.0** | Espace **Devoirs** : onglet en bas, to-do liée aux matières, date du prochain cours calculée automatiquement |
+| **v0.3.0** | **Skeleton screens**, barre de progression avec étapes réelles, *optimistic UI*, mode **bas débit / Wi-Fi prioritaire** |
+| **v0.4.0** | **Recherche instantanée** (ex. `R3.10` → prochains cours sur 1 à 3 mois) + recherches récentes |
+| **v0.5.0** | **Coefficients & matières** selon l'année / le parcours |
+| **v0.9.x** | Bêta avec 5 à 10 testeurs, vérifications finales |
+| **v1.0.0 — 19 janvier 2027** | 🚀 Sortie officielle publique (Windows + Android) |
+| **Après la v1.0.0** | Widgets d'accueil et d'écran verrouillé, activités en direct (Dynamic Island / HyperOS), support iOS (`.ipa`) |
+
+La v0.0.3 a été sautée : Android refuse d'installer un numéro de version inférieur par-dessus un numéro supérieur. Détail des versions dans le [CHANGELOG](CHANGELOG.md).
+
+## Limites connues
+
+- Les événements récurrents (`RRULE`) ne sont pas encore développés : ADE et la plupart des exports universitaires n'en utilisent pas.
+- Les liens `http://` (non chiffrés) sont bloqués par Android : utilise un lien `https://`.
+- Tant que le keystore définitif n'est pas en place (v0.0.5), chaque nouvelle version Android demande de désinstaller la précédente.
+
+<details>
+<summary><b>Développement</b></summary>
+
+### Stack
+
+Tauri v2 · Rust (`reqwest` + `rustls`, `ical`, `chrono`) · HTML / CSS / JS sans bundler.
 
 ```
 MZE-Calendar/
-├── app-icon.png                 # source des icônes (npm run icons)
-├── package.json                 # CLI Tauri uniquement, aucun bundler
-├── src/                         # frontend HTML/CSS/JS pur
-│   ├── index.html
-│   ├── styles.css
-│   ├── app.js
-│   ├── theme-init.js            # applique le thème avant le premier rendu
-│   └── mock.js                  # fausses données hors Tauri (aperçu navigateur)
+├── src/                  # interface (HTML, CSS, JS)
 ├── src-tauri/
-│   ├── Cargo.toml
-│   ├── build.rs
-│   ├── tauri.conf.json
-│   ├── capabilities/default.json
-│   ├── icons/
-│   └── src/
-│       ├── main.rs
-│       ├── lib.rs               # commandes Tauri, cache, réseau
-│       └── ics_parser.rs        # parsing RFC 5545 + fuseaux horaires
-└── .github/workflows/release.yml
+│   ├── src/lib.rs        # commandes Tauri, cache, réseau
+│   ├── src/ics_parser.rs # lecture .ics + fuseaux horaires
+│   ├── certs/            # certificats intermédiaires GÉANT embarqués
+│   └── icons/            # icônes Windows et Android
+├── docs/                 # charte graphique, logo, captures
+└── .github/workflows/    # compilation des releases
 ```
 
-## Développement
+### Lancer en local
 
-Prérequis : [Rust](https://rustup.rs), Node.js 20+, et sous Windows WebView2 (déjà présent sur Windows 11).
+Prérequis : [Rust](https://rustup.rs), Node.js 20+ et WebView2 (inclus dans Windows 11).
 
 ```powershell
 npm install
@@ -48,87 +128,40 @@ npm run dev
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-Pour travailler seulement l'interface, sers le dossier `src/` avec n'importe quel serveur statique : `mock.js` fournit des cours factices.
+Pour travailler uniquement l'interface, sers le dossier `src/` avec un serveur statique : `mock.js` fournit des cours de démonstration.
+Sous Windows, si la compilation échoue avec `LNK1104`, le chemin du projet est trop long : clone le dépôt dans un dossier court (ex. `C:\dev\MZE-Calendar`).
 
 ### Android
 
 Prérequis : Android Studio (SDK + NDK), Java 17, variables `ANDROID_HOME` et `NDK_HOME`.
 
 ```powershell
-rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+rustup target add aarch64-linux-android armv7-linux-androideabi
 npm run android:init
-npm run icons
 npm run android:dev
 ```
 
-## Versions
+Les icônes Android du dépôt (`src-tauri/icons/android/`) utilisent un premier plan plein cadre : ne pas les régénérer avec `tauri icon` sans repasser le fond en bleu.
 
-Le projet suit le [versionnage sémantique](https://semver.org/lang/fr/) jusqu'à la sortie officielle :
+### Versions et publication
 
-| Version | Usage |
-|---|---|
-| `0.0.x` | Corrections de bugs et petits ajustements de la base initiale |
-| `0.1.0`, `0.2.0`, `0.3.0`… | Une nouvelle fonctionnalité par version mineure |
-| `0.x.1`, `0.x.2`… | Corrections entre deux versions mineures |
-| `1.0.0` | Version stable officielle, prévue le **19 janvier 2027** |
-
-À chaque version : numéro mis à jour dans `package.json`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json`, entrée ajoutée au [CHANGELOG.md](CHANGELOG.md), puis tag `vX.Y.Z`.
-
-## Publier une version
+Versionnage sémantique jusqu'à la v1.0.0 : `0.0.x` pour les corrections, `0.x.0` pour chaque nouvelle fonctionnalité.
+À chaque version : numéro mis à jour dans `package.json`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json`, entrée dans le [CHANGELOG](CHANGELOG.md), puis :
 
 ```powershell
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.0.5
+git push origin v0.0.5
 ```
 
-Le workflow `release.yml` compile l'installeur Windows et l'APK Android puis les attache à la Release GitHub.
-Pour des APK signés de façon stable (mises à jour sans désinstaller), ajoute ces secrets au dépôt :
-`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`.
-Sans eux, le workflow signe avec une clé jetable : l'APK s'installe, mais chaque nouvelle version demandera de désinstaller l'ancienne.
+Le workflow compile l'installeur Windows et l'APK Android et les publie dans Releases.
+Pour des APK signés avec une clé stable, ajouter les secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` et `ANDROID_KEY_ALIAS`.
 
-## Confidentialité & RGPD
+</details>
 
-MZE Calendar est conçu pour ne collecter aucune donnée personnelle.
+## Licence
 
-- **Aucune donnée envoyée à nos serveurs.** L'application fonctionne entièrement en local sur l'appareil : pas de serveur MZE Calendar, pas de compte, pas de mesure d'audience, pas de publicité.
-- **Données stockées uniquement sur l'appareil**, dans le dossier de données de l'application :
-  - `settings.json` : ton lien `.ics` et le thème choisi ;
-  - `schedule_cache.json` : le dernier emploi du temps téléchargé ;
-  - `homework.json` : tes devoirs (à partir de la v0.2.0).
-- **Une seule communication réseau** : une requête HTTPS directe vers le serveur de ton établissement (celui du lien `.ics` que tu as fourni), pour récupérer tes cours. Comme pour toute connexion, ce serveur voit ton adresse IP et l'identifiant `MZE-Calendar/<version>` de l'application.
-- **Effacement à tout moment** : tu peux remplacer ton lien `.ics` dans les réglages ou désinstaller l'application, ce qui supprime toutes ses données. Un encart Confidentialité avec un bouton « Réinitialiser mes données » est prévu dans les réglages (v0.0.3).
+Distribué sous licence **MIT** — voir [LICENSE](LICENSE).
 
-Les binaires sont distribués via GitHub Releases ; le téléchargement depuis GitHub est soumis à la [politique de confidentialité de GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement).
-
-## Limites connues (V0.0.x)
-
-- Les événements récurrents (`RRULE`) ne sont pas développés : ADE et la plupart des exports universitaires n'en utilisent pas.
-- Les liens `http://` (non chiffrés) sont bloqués par Android ; utilise un lien `https://`.
-- Sous Windows, si la compilation échoue avec `LNK1104`, le chemin du projet dépasse la limite de 260 caractères : clone le dépôt dans un dossier court (ex. `C:\dev\MZE-Calendar`).
-
-## Feuille de route / Roadmap
-
-Le projet avance par petites versions régulières, validées et corrigées une par une. Les dates sont des objectifs, pas des promesses.
-
-### Jusqu'à la V1.0.0
-
-Priorité : une version très propre et utilisable au quotidien, puis les fonctionnalités une par une.
-
-| Version | Contenu prévu |
-|---|---|
-| **v0.0.3** | Keystore Android définitif (mises à jour installées par-dessus les précédentes), vérification antivirus / faux positifs, encart **Confidentialité & RGPD** dans les réglages |
-| **v0.0.4** | Bouton **Aujourd'hui** rouge centré en haut, **écran de lancement** animé, tuto **« Comment trouver mon lien ? »** sur l'onboarding |
-| **v0.0.5** | **Accessibilité complète** : TalkBack, VoiceOver, annonces `aria-live`, focus clavier, `prefers-reduced-motion` |
-| **v0.1.0** | **Multi-agendas** (nom personnalisé, couleur par personne, case pour afficher/masquer chaque agenda) + options : masquer les cours terminés, afficher sam/dim, appui long pour copier/partager un cours |
-| **v0.2.0** | Espace **Devoirs** : onglet en bas façon iOS, to-do liée aux matières, date du prochain cours calculée depuis le `.ics`, stockage local `homework.json` |
-| **v0.3.0** | **Skeleton screens**, barre de progression avec étapes réelles, **optimistic UI**, mode **bas débit / Wi-Fi prioritaire** |
-| **v0.4.0** | **Recherche instantanée** (ex. `R3.10` → prochains cours sur 1 à 3 mois) + 3 à 5 recherches récentes |
-| **v0.5.0** | **Coefficients & matières** selon l'année / le parcours choisi dans les réglages |
-| **v0.9.x** | Retours de 5 à 10 bêta-testeurs, **logo définitif** (clin d'œil à La Réunion), vérifications finales |
-| **v1.0.0 — 19 janvier 2027** | Sortie officielle publique (Windows + Android) |
-
-### Après la V1.0.0
-
-- **Widgets d'accueil et d'écran verrouillé** : le prochain cours ou la journée en un coup d'œil.
-- **Activités en direct** : le cours en cours en temps réel dans la *Dynamic Island* (iPhone) et ses équivalents Android / HyperOS (Xiaomi).
-- **Support iOS (`.ipa`)**, une fois la base Android / Windows stabilisée.
+<div align="center">
+<sub>Fait à La Réunion 🇷🇪 pour les étudiants.</sub>
+</div>

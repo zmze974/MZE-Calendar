@@ -25,8 +25,11 @@ function sampleCourses() {
     [3, 9, 0, 11, 0, "R1.10 Introduction à la gestion des systèmes d'information et des organisations", "TD", "Bâtiment Sciences et Technologies — Salle polyvalente 3.14 (rez-de-chaussée)", ["G1-TD1", "LONGUENOM-DEPARTEMENTAL Marie-Christine"]],
     [4, 14, 0, 17, 0, "R1.04 Systèmes d'exploitation", "TP", "Labo info 1", ["G1-TP1a", "PETIT Marc"]],
   ];
-  // Un cours « en cours » aujourd'hui pour visualiser l'indicateur temps réel.
+  // Aujourd'hui : une journée type sans chevauchement, avec un cours « en cours »
+  // pour visualiser l'indicateur temps réel.
+  for (let i = list.length - 1; i >= 0; i--) if (list[i][0] === today) list.splice(i, 1);
   const h = now.getHours();
+  if (h >= 3) list.push([today, Math.max(0, h - 3), 0, Math.max(1, h - 1), 0, "R1.06 Mathématiques discrètes", "CM", "Amphi B", ["BERNARD Luc"]]);
   list.push([today, Math.max(0, h - 1), 0, Math.min(23, h + 1), 0, "R1.01 Initiation au développement", "TD", "Salle 210", ["G1-TD1", "DUPONT Jean"]]);
   list.push([today, Math.min(22, h + 2), 0, Math.min(23, h + 3), 30, "Communication professionnelle", null, "Salle 015", []]);
   return list.map(([d, sh, sm, eh, em, subject, courseType, location, details], i) => ({

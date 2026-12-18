@@ -76,7 +76,9 @@ jobs:
       - name: Générer le projet Android
         run: |
           npx tauri android init --ci
-          npx tauri icon app-icon.png
+          # Icônes du dépôt (icône adaptative plein cadre, fond bleu) : ne pas régénérer ici.
+          cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          ls src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/
       - name: Vérifier la permission INTERNET
         run: |
           set -euo pipefail

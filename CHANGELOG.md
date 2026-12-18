@@ -5,6 +5,15 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+### Ajouté
+- Logo officiel : paille-en-queue blanc sur dégradé bleu (clin d'œil à La Réunion), décliné en icônes Windows et Android, dans l'onboarding et l'écran de lancement.
+- Icône adaptative Android plein cadre (fond bleu, oiseau dans la zone sûre) : plus de coins blancs selon le masque du lanceur.
+- Charte graphique `docs/BRAND.md` (palette, règles d'usage du logo, typographie).
+
+### Modifié
+- Pastille « Aujourd'hui » en rouge accessible `#D70015` (contraste 5,38:1 avec le texte blanc, contre 3,55:1 avant).
+- README refait (vitrine, captures, téléchargements) ; feuille de route renumérotée : la v0.0.3 est sautée, keystore / antivirus / RGPD en v0.0.5, accessibilité en v0.0.6.
+
 ## [0.0.4] — 2026-12-18
 
 ### Ajouté
