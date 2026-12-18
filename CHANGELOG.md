@@ -6,6 +6,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 ## [Non publié]
 
 ### Ajouté
+- Visuels de présentation dans le README (thèmes clair et sombre, aperçu des fonctionnalités) ; captures de la version actuelle repliées sous l'aperçu.
 - Logo officiel : paille-en-queue blanc sur dégradé bleu (clin d'œil à La Réunion), décliné en icônes Windows et Android, dans l'onboarding et l'écran de lancement.
 - Icône adaptative Android plein cadre (fond bleu, oiseau dans la zone sûre) : plus de coins blancs selon le masque du lanceur.
 - Charte graphique `docs/BRAND.md` (palette, règles d'usage du logo, typographie).

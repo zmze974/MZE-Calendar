@@ -25,6 +25,22 @@
 
 ## Aperçu
 
+<p align="center">
+  <img src="docs/promo/apercu-clair.webp" width="300" alt="MZE Calendar en thème clair : vue du jour avec le cours en cours et sa progression">
+  &nbsp;
+  <img src="docs/promo/apercu-sombre.webp" width="300" alt="MZE Calendar en thème sombre : vue du jour, pastille Aujourd'hui et devoir à faire">
+</p>
+
+<p align="center">
+  <img src="docs/promo/fonctionnalites.webp" width="100%" alt="Fonctionnalités : cours du jour, multi-agendas, devoirs, recherche instantanée, tuto, hors-ligne, suivi en temps réel, données locales">
+</p>
+
+<sub>Visuels de présentation : certaines fonctionnalités montrées (multi-agendas, devoirs, recherche) arrivent dans les prochaines versions, voir la <a href="#feuille-de-route">feuille de route</a>.</sub>
+
+<details>
+<summary><b>Captures de la version actuelle</b></summary>
+<br>
+
 <table>
   <tr>
     <td align="center" width="50%"><img src="docs/screenshots/onboarding.jpg" width="260" alt="Écran d'accueil : coller son lien .ics"><br><sub><b>Onboarding</b></sub></td>
@@ -37,6 +53,8 @@
 </table>
 
 <sub>Captures réalisées avec des cours de démonstration.</sub>
+
+</details>
 
 ## Pourquoi MZE Calendar ?
 
