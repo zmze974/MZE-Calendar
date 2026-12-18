@@ -74,14 +74,6 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .icon-btn.spinning svg { animation: spin .9s linear infinite; }
 @keyframes spin { to { rotate: 360deg; } }
 
-.pill {
-  border: 0; border-radius: 999px;
-  padding: 6px 14px;
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent);
-  font-size: 14px; font-weight: 600;
-}
-
 .btn-primary {
   width: 100%;
   border: 0; border-radius: 14px;
@@ -108,7 +100,15 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   outline: none;
 }
 .form-card input:focus { border-color: var(--accent); }
-.hint { font-size: 13px; color: var(--muted); line-height: 1.4; }
+.link-btn {
+  justify-self: start;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 0;
+  border: 0; background: none;
+  color: var(--accent);
+  font-size: 14px; font-weight: 600;
+}
+.link-btn svg { width: 17px; height: 17px; }
 .error { font-size: 14px; color: var(--danger); min-height: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .error:empty { display: none; }
 
@@ -196,7 +196,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .day-view {
   display: grid; gap: 10px;
-  padding: 14px calc(16px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(16px + var(--safe-left));
+  padding: 28px calc(16px + var(--safe-right)) calc(32px + var(--safe-bottom)) calc(16px + var(--safe-left));
   /* Le navigateur gère le scroll vertical ; les glissements horizontaux restent au JS (changement de jour) */
   touch-action: pan-y;
 }
@@ -313,5 +313,80 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .toast.show { opacity: 1; translate: -50% 0; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }
+
+/* ---------- Pastille « Aujourd'hui » ---------- */
+
+.today-pill {
+  position: absolute; left: 50%; bottom: -17px;
+  translate: -50% 0;
+  z-index: 6;
+  padding: 7px 18px;
+  border: 0; border-radius: 999px;
+  background: #FF3B30;
+  color: #fff;
+  font-size: 15px; font-weight: 700; letter-spacing: .01em;
+  box-shadow: 0 0 0 3px var(--bg), 0 6px 18px rgba(255, 59, 48, .35);
+  animation: pill-in .25s cubic-bezier(.2, .9, .3, 1.3) both;
+  transition: transform .15s ease;
+}
+.today-pill:active { transform: scale(.94); }
+.today-pill:focus-visible { outline: 2px solid #FF3B30; outline-offset: 4px; }
+@keyframes pill-in { from { opacity: 0; scale: .7; } }
+
+/* ---------- Écran de lancement ---------- */
+
+.splash {
+  position: fixed; inset: 0; z-index: 100;
+  display: grid; place-content: center; justify-items: center; gap: 18px;
+  background: var(--bg);
+  transition: opacity .35s ease, visibility .35s;
+}
+.splash.leaving { opacity: 0; visibility: hidden; }
+.splash-logo {
+  display: grid; place-items: center;
+  width: 96px; height: 96px;
+  border-radius: 28px;
+  background: linear-gradient(150deg, #3AA0FF, var(--accent));
+  color: #fff;
+  animation: splash-pop .6s cubic-bezier(.2, .9, .3, 1.2) both, splash-glow 1.6s ease-in-out .6s infinite alternate;
+}
+.splash-logo svg { width: 48px; height: 48px; }
+.splash-name {
+  font-size: 20px; font-weight: 700; letter-spacing: -.01em;
+  animation: splash-fade .5s ease .2s both;
+}
+@keyframes splash-pop { from { opacity: 0; scale: .6; } }
+@keyframes splash-fade { from { opacity: 0; translate: 0 8px; } }
+@keyframes splash-glow {
+  from { box-shadow: 0 10px 30px color-mix(in srgb, var(--accent) 25%, transparent); }
+  to { box-shadow: 0 10px 44px color-mix(in srgb, var(--accent) 60%, transparent); }
+}
+
+/* ---------- Fiche d'aide ---------- */
+
+.help-intro { font-size: 15px; line-height: 1.5; color: var(--muted); margin: 4px 6px 14px; }
+.help-intro strong { color: var(--text); }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 12px; }
+.steps li {
+  counter-increment: step;
+  display: grid; grid-template-columns: 28px 1fr; gap: 12px; align-items: start;
+  font-size: 15px; line-height: 1.45;
+}
+.steps li::before {
+  content: counter(step);
+  display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: 50%;
+  background: var(--accent); color: #fff;
+  font-size: 14px; font-weight: 700;
+}
+.example { margin-top: 18px; padding: 14px 16px; display: grid; gap: 6px; }
+.example-label { font-size: 13px; color: var(--muted); }
+.sheet code {
+  font-family: ui-monospace, "SF Mono", Consolas, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+.tips { padding: 14px 16px; display: grid; gap: 10px; font-size: 14px; line-height: 1.45; }

@@ -5,9 +5,18 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+## [0.0.4] — 2026-12-18
+
+### Ajouté
+- Écran de lancement animé avec le logo pendant le chargement du cache local (animation désactivée si le système demande moins de mouvements).
+- Bouton « Comment trouver mon lien ? » sur l'écran d'accueil, avec une fiche pas à pas (exemple ADE, autres logiciels).
+
+### Modifié
+- Le bouton « Aujourd'hui » devient une pastille rouge centrée sous l'en-tête, visible uniquement hors de la date du jour.
+
 ### Documentation
 - Section « Confidentialité & RGPD » dans le README.
-- Convention de versions jusqu'à la V1.0.0 (19 janvier 2027) et feuille de route mise à jour.
+- Convention de versions et feuille de route complète jusqu'à la v1.0.0 (19 janvier 2027).
 - Ajout de ce CHANGELOG.
 
 ## [0.0.2] — 2026-12-18
@@ -31,6 +40,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Réglages : changement de lien, thème sombre ou clair, date de dernière synchronisation.
 - Zones de sécurité Android (poinçon caméra, barre gestuelle).
 
-[Non publié]: https://github.com/zmze974/MZE-Calendar/compare/v0.0.2...HEAD
+[Non publié]: https://github.com/zmze974/MZE-Calendar/compare/v0.0.4...HEAD
+[0.0.4]: https://github.com/zmze974/MZE-Calendar/compare/v0.0.2...v0.0.4
 [0.0.2]: https://github.com/zmze974/MZE-Calendar/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/zmze974/MZE-Calendar/releases/tag/v0.0.1

@@ -10,6 +10,12 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <!-- ============ Écran de lancement (visible dès le premier rendu) ============ -->
+  <div id="splash" class="splash" role="status" aria-label="Chargement de MZE Calendar">
+    <div class="splash-logo" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></div>
+    <p class="splash-name" aria-hidden="true">MZE Calendar</p>
+  </div>
+
   <!-- ============ Onboarding ============ -->
   <main id="onboarding" class="onboarding" hidden>
     <div class="onboarding-inner">
@@ -23,7 +29,10 @@
         <label for="onboardingUrl">Lien de ton calendrier <span class="muted">(.ics)</span></label>
         <input id="onboardingUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off"
                spellcheck="false" placeholder="https://ade.univ-…/jsp/custom/modules/plannings/…" required>
-        <p class="hint">Dans ADE : <em>Exporter l'agenda</em> → <em>Générer l'URL</em>, puis colle le lien ici.</p>
+        <button id="helpBtn" class="link-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></svg>
+          Comment trouver mon lien ?
+        </button>
         <p id="onboardingError" class="error" role="alert"></p>
         <button id="onboardingSubmit" class="btn-primary" type="submit">Continuer</button>
       </form>
@@ -60,8 +69,10 @@
 
       <div class="status-row">
         <span id="syncStatus" class="status" aria-live="polite"></span>
-        <button id="todayBtn" class="pill" type="button">Aujourd'hui</button>
       </div>
+
+      <!-- Pastille flottante centrée sous l'en-tête, visible seulement hors de la date du jour -->
+      <button id="todayBtn" class="today-pill" type="button" hidden>Aujourd'hui</button>
     </header>
 
     <div id="ptr" class="ptr" aria-hidden="true"><span></span></div>
@@ -102,7 +113,40 @@
       </div>
     </section>
 
-    <p class="footer muted">MZE Calendar v0.0.2 · Open source (MIT)</p>
+    <p class="footer muted">MZE Calendar v0.0.4 · Open source (MIT)</p>
+  </dialog>
+
+  <!-- ============ Aide : trouver son lien .ics ============ -->
+  <dialog id="help" class="sheet" aria-labelledby="helpTitle" closedby="any">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h1 id="helpTitle">Trouver mon lien</h1>
+      <form method="dialog"><button class="text-btn" value="close" autofocus>OK</button></form>
+    </header>
+
+    <p class="help-intro">Ton emploi du temps universitaire peut être exporté en lien <strong>.ics</strong>. Exemple avec <strong>ADE</strong> :</p>
+
+    <ol class="steps">
+      <li><span><strong>Ouvre ADE</strong> dans un navigateur (ordinateur conseillé) et connecte-toi si besoin.</span></li>
+      <li><span><strong>Affiche ton emploi du temps</strong> : sélectionne ta formation, ton année et ton groupe dans l'arborescence.</span></li>
+      <li><span><strong>Clique sur « Exporter l'agenda »</strong> : la petite icône de calendrier, souvent en bas à gauche de l'écran.</span></li>
+      <li><span><strong>Choisis la période</strong> (par exemple 26 semaines), puis clique sur <strong>« Générer l'URL »</strong>.</span></li>
+      <li><span><strong>Copie le lien affiché</strong> et colle-le dans MZE Calendar.</span></li>
+    </ol>
+
+    <div class="card example">
+      <p class="example-label">Un lien ADE ressemble à ceci :</p>
+      <code>https://…/jsp/custom/modules/plannings/anonymous_cal.jsp?resources=…&amp;calType=ical&amp;nbWeeks=26</code>
+    </div>
+
+    <section class="group">
+      <h2>Autres logiciels</h2>
+      <div class="card tips">
+        <p><strong>Celcat, Hyperplanning…</strong> : cherche un bouton « Exporter », « S'abonner », « iCal » ou « Synchroniser avec un agenda ».</p>
+        <p>Les liens commençant par <code>webcal://</code> sont aussi acceptés.</p>
+        <p>Ton lien est personnel : il reste uniquement sur ton appareil.</p>
+      </div>
+    </section>
   </dialog>
 
   <div id="toast" class="toast" role="status"></div>

@@ -2,7 +2,7 @@
 
 > Un client d'emploi du temps universitaire open source (`.ics` / ADE), ultra-rapide, minimaliste et hors-ligne, pensé par et pour les étudiants.
 
-**V0.0.2** · Windows (`.exe` / `.msi`) et Android (`.apk`) · Licence MIT
+**V0.0.4** · Windows (`.exe` / `.msi`) et Android (`.apk`) · Licence MIT
 
 ## Fonctionnalités
 
@@ -94,9 +94,9 @@ MZE Calendar est conçu pour ne collecter aucune donnée personnelle.
 - **Données stockées uniquement sur l'appareil**, dans le dossier de données de l'application :
   - `settings.json` : ton lien `.ics` et le thème choisi ;
   - `schedule_cache.json` : le dernier emploi du temps téléchargé ;
-  - `homework.json` : tes devoirs (à partir de la V0.1.0).
+  - `homework.json` : tes devoirs (à partir de la v0.2.0).
 - **Une seule communication réseau** : une requête HTTPS directe vers le serveur de ton établissement (celui du lien `.ics` que tu as fourni), pour récupérer tes cours. Comme pour toute connexion, ce serveur voit ton adresse IP et l'identifiant `MZE-Calendar/<version>` de l'application.
-- **Effacement à tout moment** : tu peux remplacer ton lien `.ics` dans les réglages ou désinstaller l'application, ce qui supprime toutes ses données. Un bouton « Réinitialiser mes données » dans les réglages est prévu pour la V0.1.0.
+- **Effacement à tout moment** : tu peux remplacer ton lien `.ics` dans les réglages ou désinstaller l'application, ce qui supprime toutes ses données. Un encart Confidentialité avec un bouton « Réinitialiser mes données » est prévu dans les réglages (v0.0.3).
 
 Les binaires sont distribués via GitHub Releases ; le téléchargement depuis GitHub est soumis à la [politique de confidentialité de GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement).
 
@@ -112,18 +112,23 @@ Le projet avance par petites versions régulières, validées et corrigées une 
 
 ### Jusqu'à la V1.0.0
 
+Priorité : une version très propre et utilisable au quotidien, puis les fonctionnalités une par une.
+
 | Version | Contenu prévu |
 |---|---|
-| **V0.1.0** | Espace **Devoirs** lié aux matières (onglets en bas, `homework.json` hors-ligne, date du prochain cours calculée automatiquement) · encart Confidentialité et bouton « Réinitialiser mes données » dans les réglages |
-| **V0.2.0** | Vitesse perçue : cartes fantômes (*skeleton screens*), barre de progression de synchronisation avec étapes réelles, affichage immédiat des changements (*optimistic UI*) |
-| **V0.3.0** | **Recherche instantanée** des cours (ex. `R3.10` → prochaines séances sur 1 à 3 mois) avec recherches récentes |
-| **Début janvier 2027** | Version stable et **logo définitif**, ouverture à 5–10 bêta-testeurs |
-| **V1.0.0 — 19 janvier 2027** | Sortie officielle |
+| **v0.0.3** | Keystore Android définitif (mises à jour installées par-dessus les précédentes), vérification antivirus / faux positifs, encart **Confidentialité & RGPD** dans les réglages |
+| **v0.0.4** | Bouton **Aujourd'hui** rouge centré en haut, **écran de lancement** animé, tuto **« Comment trouver mon lien ? »** sur l'onboarding |
+| **v0.0.5** | **Accessibilité complète** : TalkBack, VoiceOver, annonces `aria-live`, focus clavier, `prefers-reduced-motion` |
+| **v0.1.0** | **Multi-agendas** (nom personnalisé, couleur par personne, case pour afficher/masquer chaque agenda) + options : masquer les cours terminés, afficher sam/dim, appui long pour copier/partager un cours |
+| **v0.2.0** | Espace **Devoirs** : onglet en bas façon iOS, to-do liée aux matières, date du prochain cours calculée depuis le `.ics`, stockage local `homework.json` |
+| **v0.3.0** | **Skeleton screens**, barre de progression avec étapes réelles, **optimistic UI**, mode **bas débit / Wi-Fi prioritaire** |
+| **v0.4.0** | **Recherche instantanée** (ex. `R3.10` → prochains cours sur 1 à 3 mois) + 3 à 5 recherches récentes |
+| **v0.5.0** | **Coefficients & matières** selon l'année / le parcours choisi dans les réglages |
+| **v0.9.x** | Retours de 5 à 10 bêta-testeurs, **logo définitif** (clin d'œil à La Réunion), vérifications finales |
+| **v1.0.0 — 19 janvier 2027** | Sortie officielle publique (Windows + Android) |
 
 ### Après la V1.0.0
 
-- **Coefficients & matières** selon l'année et le parcours.
-- **Widgets d'accueil et d'écran verrouillé** : le prochain cours ou la journée en un coup d'œil, sur Android puis iOS.
+- **Widgets d'accueil et d'écran verrouillé** : le prochain cours ou la journée en un coup d'œil.
 - **Activités en direct** : le cours en cours en temps réel dans la *Dynamic Island* (iPhone) et ses équivalents Android / HyperOS (Xiaomi).
 - **Support iOS (`.ipa`)**, une fois la base Android / Windows stabilisée.
-- **Accessibilité complète** : TalkBack (Android), VoiceOver (iOS) et navigation clavier sur PC. Le socle est en place depuis la V0.0.1 : boutons nommés pour les lecteurs d'écran, jours annoncés avec leur date complète, réglages en `<dialog>` natif (focus et touche Échap gérés), contour de focus visible, raccourcis `←` / `→` et `T`, animations réduites si le système le demande.

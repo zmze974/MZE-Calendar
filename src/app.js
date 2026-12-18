@@ -16,6 +16,7 @@ const els = {
   dayView: $("dayView"), ptr: $("ptr"), settings: $("settings"), urlForm: $("urlForm"),
   settingsUrl: $("settingsUrl"), settingsError: $("settingsError"), settingsSave: $("settingsSave"),
   lastSync: $("lastSync"), toast: $("toast"),
+  splash: $("splash"), helpBtn: $("helpBtn"), help: $("help"),
 };
 
 const state = {
@@ -306,12 +307,16 @@ for (const radio of document.querySelectorAll('input[name="theme"]')) {
   });
 }
 
+els.helpBtn.addEventListener("click", () => els.help.showModal());
+
 // Fermeture par clic extérieur là où `closedby` n'est pas supporté.
 if (!("closedBy" in HTMLDialogElement.prototype)) {
   const outside = (e, d) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
-  let pressedOutside = false;
-  els.settings.addEventListener("pointerdown", (e) => { pressedOutside = outside(e, els.settings); });
-  els.settings.addEventListener("pointerup", (e) => { if (pressedOutside && outside(e, els.settings)) els.settings.close(); });
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    let pressedOutside = false;
+    dialog.addEventListener("pointerdown", (e) => { pressedOutside = outside(e, dialog); });
+    dialog.addEventListener("pointerup", (e) => { if (pressedOutside && outside(e, dialog)) dialog.close(); });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -375,18 +380,32 @@ document.addEventListener("keydown", (e) => {
 // Démarrage : cache d'abord, réseau ensuite
 // ---------------------------------------------------------------------------
 
+// Écran de lancement : reste affiché au moins un court instant pour éviter un flash.
+const SPLASH_MIN_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700;
+const bootStart = performance.now();
+
+async function hideSplash() {
+  const wait = SPLASH_MIN_MS - (performance.now() - bootStart);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  els.splash.classList.add("leaving");
+  els.splash.addEventListener("transitionend", () => els.splash.remove(), { once: true });
+  setTimeout(() => els.splash.remove(), 600); // filet de sécurité
+}
+
 async function boot() {
   try { state.settings = await invoke("load_settings"); } catch {}
   applyTheme(state.settings.theme === "light" ? "light" : "dark");
 
   if (!state.settings.icsUrl) {
     els.onboarding.hidden = false;
+    await hideSplash();
     els.onboardingUrl.focus();
     return;
   }
 
   try { setCache(await invoke("load_cached_schedule")); } catch {}
   showApp();
+  hideSplash();
   if (shouldAutoRefresh()) refresh();
 
   // Indicateur « en cours » + rafraîchissement auto toutes les 30 min.

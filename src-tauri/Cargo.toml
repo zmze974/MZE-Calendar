@@ -1,6 +1,6 @@
 [package]
 name = "mze-calendar"
-version = "0.0.2"
+version = "0.0.4"
 description = "Client d'emploi du temps universitaire (.ics / ADE) open source"
 authors = ["MZE Calendar contributors"]
 license = "MIT"
