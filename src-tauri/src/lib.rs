@@ -19,7 +19,18 @@ use tauri::{AppHandle, Manager};
 
 const SETTINGS_FILE: &str = "settings.json";
 const CACHE_FILE: &str = "schedule_cache.json";
-const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
+/// Les serveurs ADE peuvent être lents à générer plusieurs mois de cours.
+const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+const USER_AGENT: &str = concat!("MZE-Calendar/", env!("CARGO_PKG_VERSION"));
+
+/// Certificats intermédiaires GÉANT (HARICA) utilisés par la plupart des
+/// universités françaises. Beaucoup de serveurs ADE oublient de les envoyer
+/// (chaîne TLS incomplète) : les navigateurs les retrouvent seuls, pas rustls.
+/// On les ajoute donc aux racines Mozilla (webpki-roots) déjà embarquées.
+const EXTRA_CA_PEMS: [&[u8]; 2] = [
+    include_bytes!("../certs/geant-tls-ecc-1.pem"),
+    include_bytes!("../certs/geant-tls-rsa-1.pem"),
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,25 +109,53 @@ fn normalize_url(raw: &str) -> Result<String, String> {
     }
 }
 
-fn network_error(e: reqwest::Error) -> String {
-    if e.is_timeout() {
-        "Serveur inaccessible : pas de réponse après 10 secondes.".into()
-    } else if e.is_connect() {
-        "Serveur inaccessible : vérifiez votre connexion internet.".into()
-    } else if e.is_builder() {
-        "Lien invalide.".into()
-    } else {
-        "Erreur réseau : téléchargement du calendrier impossible.".into()
+/// Chaîne complète des causes (« error sending request » ne dit rien seul).
+fn error_chain(e: &dyn std::error::Error) -> String {
+    let mut parts = vec![e.to_string()];
+    let mut source = e.source();
+    while let Some(cause) = source {
+        let text = cause.to_string();
+        if !parts.iter().any(|p| p.contains(&text)) {
+            parts.push(text);
+        }
+        source = cause.source();
     }
+    parts.join(" → ")
+}
+
+fn network_error(e: reqwest::Error) -> String {
+    let detail = error_chain(&e);
+    let low = detail.to_lowercase();
+    let message = if e.is_timeout() {
+        format!("Serveur trop lent : pas de réponse après {} secondes.", HTTP_TIMEOUT.as_secs())
+    } else if ["certificate", "unknownissuer", "tls", "handshake", "invalidcert"].iter().any(|k| low.contains(k)) {
+        "Connexion sécurisée impossible : certificat du serveur non reconnu.".to_string()
+    } else if low.contains("dns") || low.contains("resolve") || low.contains("no such host") {
+        "Serveur introuvable : vérifiez votre connexion internet ou l'adresse.".to_string()
+    } else if e.is_connect() {
+        "Serveur inaccessible : vérifiez votre connexion internet.".to_string()
+    } else if e.is_builder() {
+        "Lien invalide.".to_string()
+    } else {
+        "Erreur réseau : téléchargement du calendrier impossible.".to_string()
+    };
+    format!("{message}\nDétail technique : {detail}")
+}
+
+fn http_client() -> Result<reqwest::Client, String> {
+    let mut builder = reqwest::Client::builder().timeout(HTTP_TIMEOUT).user_agent(USER_AGENT);
+    for pem in EXTRA_CA_PEMS {
+        let cert = reqwest::Certificate::from_pem(pem)
+            .map_err(|e| format!("Certificat embarqué invalide : {e}"))?;
+        builder = builder.add_root_certificate(cert);
+    }
+    builder
+        .build()
+        .map_err(|e| format!("Impossible d'initialiser le client réseau : {}", error_chain(&e)))
 }
 
 async fn download_ics(url: &str) -> Result<String, String> {
-    let client = reqwest::Client::builder()
-        .timeout(HTTP_TIMEOUT)
-        .user_agent(concat!("MZE-Calendar/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .map_err(|_| "Impossible d'initialiser le client réseau.".to_string())?;
-
+    let client = http_client()?;
     let response = client.get(url).send().await.map_err(network_error)?;
     let code = response.status().as_u16();
     if code != 200 {
@@ -191,12 +230,31 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::normalize_url;
+    use super::{http_client, normalize_url};
+
+    #[test]
+    fn bundled_certificates_load() {
+        assert!(http_client().is_ok());
+    }
 
     #[test]
     fn normalizes_webcal() {
         assert_eq!(normalize_url(" webcal://ade.univ.fr/cal.ics ").unwrap(), "https://ade.univ.fr/cal.ics");
         assert!(normalize_url("ftp://x").is_err());
         assert!(normalize_url("").is_err());
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    /// Test réseau réel (ignoré par défaut) : `cargo test -- --ignored`
+    #[tokio::test]
+    #[ignore]
+    async fn downloads_univ_reunion_ade() {
+        let url = "https://emploidutemps.univ-reunion.fr/jsp/custom/modules/plannings/anonymous_cal.jsp?resources=12294&projectId=0&calType=ical&nbWeeks=26";
+        let body = super::download_ics(url).await.expect("téléchargement");
+        let courses = super::ics_parser::parse_calendar(&body).expect("parsing");
+        println!("{} cours ; premier : {:?}", courses.len(), courses.first().map(|c| (&c.subject, &c.location, &c.details, c.start)));
+        assert!(!courses.is_empty());
     }
 }

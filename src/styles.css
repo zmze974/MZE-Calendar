@@ -109,7 +109,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 .form-card input:focus { border-color: var(--accent); }
 .hint { font-size: 13px; color: var(--muted); line-height: 1.4; }
-.error { font-size: 14px; color: var(--danger); min-height: 0; }
+.error { font-size: 14px; color: var(--danger); min-height: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .error:empty { display: none; }
 
 /* ---------- Onboarding ---------- */
@@ -248,6 +248,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .empty-state { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 60px 20px; color: var(--muted); }
 .empty-state strong { color: var(--text); font-size: 18px; }
+.empty-state span { white-space: pre-line; overflow-wrap: anywhere; max-width: 100%; }
 .empty-state svg { width: 44px; height: 44px; stroke-width: 1.5; color: var(--accent); opacity: .8; }
 
 /* ---------- Réglages (bottom sheet) ---------- */
@@ -304,6 +305,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   border: 1px solid var(--border);
   box-shadow: 0 10px 30px rgba(0,0,0,.25);
   font-size: 14px;
+  white-space: pre-line; overflow-wrap: anywhere;
   opacity: 0; pointer-events: none;
   transition: opacity .25s ease, translate .25s ease;
   z-index: 20;

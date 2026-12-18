@@ -77,6 +77,15 @@ jobs:
         run: |
           npx tauri android init --ci
           npx tauri icon app-icon.png
+      - name: Vérifier la permission INTERNET
+        run: |
+          set -euo pipefail
+          M=src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.INTERNET' "$M"; then
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' "$M"
+            echo "Permission INTERNET ajoutée."
+          fi
+          grep -n 'uses-permission' "$M"
       - name: Build APK
         run: npx tauri android build --apk --target aarch64 armv7
 
