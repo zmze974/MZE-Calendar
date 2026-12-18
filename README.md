@@ -83,3 +83,21 @@ Dans le dossier de données de l'application (`app_data_dir`) :
 
 - Les événements récurrents (`RRULE`) ne sont pas développés : ADE et la plupart des exports universitaires n'en utilisent pas.
 - Les liens `http://` (non chiffrés) sont bloqués par Android ; utilise un lien `https://`.
+- Sous Windows, si la compilation échoue avec `LNK1104`, le chemin du projet dépasse la limite de 260 caractères : clone le dépôt dans un dossier court (ex. `C:\dev\MZE-Calendar`).
+
+## Feuille de route / Roadmap
+
+La V0.0.1 reste volontairement simple et légère : Windows (`.exe` / `.msi`) et Android (`.apk`). Les évolutions ci-dessous sont prévues pour les versions suivantes, sans ordre de priorité figé.
+
+### Accessibilité (a11y)
+Prise en charge complète de **TalkBack** (Android), **VoiceOver** (iOS) et de la **navigation clavier** sur PC.
+Le socle est déjà en place dans la V0.0.1 : boutons nommés pour les lecteurs d'écran, jours de la semaine annoncés avec leur date complète, panneau de réglages en `<dialog>` natif (focus et touche Échap gérés), contour de focus visible, raccourcis clavier `←` / `→` (jour précédent / suivant) et `T` (aujourd'hui), animations réduites si le système le demande.
+
+### Widgets d'accueil et d'écran verrouillé
+Afficher le **prochain cours** ou la **journée** en un coup d'œil, sans ouvrir l'application, sur Android puis iOS.
+
+### Activités en direct (Live Activities)
+Suivre le **cours en cours en temps réel** : *Dynamic Island* et écran verrouillé sur iPhone, et fonctionnalités équivalentes sous Android / HyperOS (Xiaomi).
+
+### Support iOS (`.ipa`)
+Envisagé plus tard, une fois la base Android / Windows stabilisée.
