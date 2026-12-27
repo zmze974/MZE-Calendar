@@ -4,7 +4,7 @@ name: Build Windows
 # Les fichiers se téléchargent en bas de la page de l'exécution (« Artifacts »).
 on:
   push:
-    branches: [main, "claude/**", "beta/**"]
+    branches: [main, "beta/**"]
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
