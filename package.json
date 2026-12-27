@@ -11,7 +11,7 @@
     "dev": "tauri dev",
     "build": "tauri build",
     "icons": "tauri icon app-icon.png",
-    "android:init": "tauri android init",
+    "android:init": "tauri android init && node scripts/android-privacy.mjs",
     "android:dev": "tauri android dev",
     "android:build": "tauri android build --apk"
   },

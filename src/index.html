@@ -343,7 +343,12 @@
           <h2 id="privacyTitle">Confidentialité &amp; RGPD</h2>
           <div class="card privacy">
             <p><strong>Zéro compte, zéro pub, zéro statistique.</strong> Tes liens, tes cours, tes devoirs et tes absences restent sur ton appareil.</p>
-            <p>L'application se connecte uniquement aux adresses de tes agendas, pour télécharger les emplois du temps.</p>
+            <p id="networkInfo">L'application se connecte uniquement aux adresses de tes agendas, pour télécharger les emplois du temps.</p>
+            <label id="crashRow" class="row crash-row" hidden>
+              <span class="row-text"><span>Rapports d'erreur anonymes</span><small>Si l'application plante : type d'erreur, endroit dans le code, version et système. Jamais tes liens, cours, devoirs ou absences.</small></span>
+              <input id="optCrashReports" class="switch" type="checkbox" role="switch">
+            </label>
+            <button id="copyDiagnostic" class="btn-secondary" type="button">Copier le rapport de diagnostic</button>
             <button id="privacyLink" class="btn-secondary" type="button">Politique de confidentialité et mentions légales</button>
             <button id="resetBtn" class="btn-danger" type="button">Réinitialiser mes données</button>
           </div>

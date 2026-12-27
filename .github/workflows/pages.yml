@@ -24,6 +24,8 @@ jobs:
         with: { node-version: 22 }
       - run: npm test
       - run: npm run build:web
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
       - uses: actions/upload-pages-artifact@v3
         with: { path: dist-web }
 

@@ -5,11 +5,13 @@
 //! - `load_cached_schedule()` / `sync_calendar(id, url)` (événement `sync-progress`)
 //! - `load_homework()` / `save_homework(items)`
 //! - `load_absences()` / `save_absences(items)`
+//! - `crash_reports_available()`, `take_crash()`, `send_report(event)` (voir `crash.rs`)
 //! - `export_ics(content)`, `export_backup(content)`, `open_link(url)`, `reset_data()`
 //!
 //! Règle d'or : le cache d'un agenda n'est écrit qu'après un téléchargement ET un parsing
 //! réussis. Une erreur réseau ne touche jamais au cache existant.
 
+mod crash;
 mod ics_parser;
 
 use std::{
@@ -33,6 +35,7 @@ const SETTINGS_FILE: &str = "settings.json";
 const CACHE_FILE: &str = "schedule_cache.json";
 const HOMEWORK_FILE: &str = "homework.json";
 const ABSENCES_FILE: &str = "absences.json";
+const CRASH_FILE: &str = "crash.json";
 /// Onglets déplaçables de la barre du bas (mobile) : 2 au plus, entre Emploi du temps et Réglages.
 const OPTIONAL_TABS: [&str; 3] = ["homework", "absences", "campus"];
 const MAX_OPTIONAL_TABS: usize = 2;
@@ -85,6 +88,8 @@ pub struct Settings {
     /// « local » (appareil) ou « reunion » (UTC+4).
     pub timezone: String,
     pub mobile_tabs: Vec<String>,
+    /// Sans effet si l'application est compilée sans DSN.
+    pub crash_reports: bool,
     /// `None` = suivre le réglage du système.
     pub animations: Option<bool>,
     /// Lien unique des versions 0.0.x, converti en agenda par `migrate`.
@@ -107,6 +112,7 @@ impl Default for Settings {
             fix_times: false,
             timezone: "local".into(),
             mobile_tabs: vec!["homework".into(), "campus".into()],
+            crash_reports: true,
             animations: None,
             ics_url: None,
         }
@@ -515,7 +521,7 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 fn reset_data(app: AppHandle) -> Result<(), String> {
     let _guard = lock_store();
-    for name in [SETTINGS_FILE, CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE] {
+    for name in [SETTINGS_FILE, CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE, CRASH_FILE] {
         let path = data_file(&app, name)?;
         for file in [path.with_extension("json.corrompu"), path.with_extension("json.tmp"), path] {
             match fs::remove_file(&file) {
@@ -546,6 +552,10 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            crash::watch_panics(app.handle());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
@@ -558,6 +568,9 @@ pub fn run() {
             export_ics,
             export_backup,
             open_link,
+            crash::crash_reports_available,
+            crash::take_crash,
+            crash::send_report,
             reset_data
         ])
         .run(tauri::generate_context!())

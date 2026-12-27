@@ -73,7 +73,7 @@ export async function mockListen(event, cb) {
 
 export async function mockInvoke(cmd, args = {}) {
   await sleep(120);
-  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"] });
+  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, crashReports: true, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"] });
   // Ancien format de l'aperçu (un seul lien)
   if (settings.icsUrl && !settings.calendars?.length) {
     settings.calendars = [{ id: "main", name: "Mon emploi du temps", color: "#0A84FF", url: settings.icsUrl, visible: true }];
@@ -103,6 +103,9 @@ export async function mockInvoke(cmd, args = {}) {
       return entry;
     }
     case "import_ics": throw "Import indisponible dans la démonstration.";
+    case "crash_reports_available": return true;
+    case "take_crash": return null;
+    case "send_report": (window.__reports ??= []).push(args.event); return null;
     case "open_link": window.open(args.url, "_blank", "noopener"); return null;
     case "export_ics": window.__lastExport = args.content; return true;
     case "export_backup": window.__lastBackup = args.content; return true;

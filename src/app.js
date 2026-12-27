@@ -1,5 +1,7 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
 import { invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
+import { setHtml } from "./dom.js";
+import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
 import { buildIcs } from "./ics-export.js";
 import { STATUS, bySubject, durationMs, filterRecords, findRecord, isAbsence, setRecord, totals } from "./absences.js";
 import { isoDay, parseDay, parseQuick } from "./quick-add.js";
@@ -7,6 +9,7 @@ import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_QR_CHARS, MAX_SHARED, deco
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
+const VERSION = "0.9.0-beta.1"; // vérifié par tests/version.test.mjs
 const PRIVACY_URL = "https://zmze974.github.io/MZE-Calendar/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
@@ -49,7 +52,7 @@ const els = Object.fromEntries([
   "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
   "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
   "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
-  "onboardingDownload", "calDownload", "calFile", "icsFile", "installSheet", "privacyLink",
+  "onboardingDownload", "calDownload", "calFile", "icsFile", "installSheet", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -343,7 +346,7 @@ function visibleDays(monday) {
 
 function renderWeek() {
   const today = nowWall();
-  els.weekDays.innerHTML = visibleDays(startOfWeek(state.selected)).map((d) => {
+  setHtml(els.weekDays, visibleDays(startOfWeek(state.selected)).map((d) => {
     const selected = sameDay(d, state.selected);
     const isToday = sameDay(d, today);
     const count = state.byDay.get(dayKey(d))?.length ?? 0;
@@ -354,7 +357,7 @@ function renderWeek() {
               <span class="num" aria-hidden="true">${d.getDate()}</span>
               <span class="dot${count ? "" : " empty"}" aria-hidden="true"></span>
             </button>`;
-  }).join("");
+  }).join(""));
   els.monthLabel.textContent = fmtMonth.format(state.selected);
   els.dayTitle.textContent = sameDay(state.selected, today) ? "Aujourd'hui" : fmtTitle.format(state.selected);
   els.todayBtn.hidden = sameDay(state.selected, today);
@@ -416,10 +419,10 @@ function courseCard(c, now, overlapping, hwCount) {
   if (isNow) {
     const pct = Math.min(100, Math.max(0, ((now - c.s) / (c.e - c.s)) * 100));
     live = `<span class="now-badge"><span>En cours · fin dans ${fmtDuration(c.e - now)}</span>
-              <span class="progress"><i style="width:${pct.toFixed(1)}%"></i></span></span>`;
+              <span class="progress"><i data-css="width:${pct.toFixed(1)}%"></i></span></span>`;
   }
   return `<button type="button" class="card course${isNow ? " now" : ""}${isPast ? " past" : ""}${overlapping ? " overlapping" : ""}"
-            data-key="${esc(c.key)}" style="--c:${courseColor(c)}" aria-label="${esc(courseLabel(c, now, hwCount))}">
+            data-key="${esc(c.key)}" data-css="--c:${courseColor(c)}" aria-label="${esc(courseLabel(c, now, hwCount))}">
     <span class="course-time" aria-hidden="true">
       ${c.allDay ? '<span class="start">Journée</span>' : `<span class="start">${fmtTime.format(c.s)}</span><span class="end">${fmtTime.format(c.e)}</span>`}
     </span>
@@ -462,7 +465,7 @@ function weekEvent(c, now, hwCount, { style = "", cls = "" } = {}) {
   const isNow = now >= c.s && now < c.e;
   const time = c.allDay ? "" : `<span class="wk-time">${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}${c.courseType ? ` · ${esc(c.courseType)}` : ""}</span>`;
   return `<button type="button" class="wk-event${cls}${isNow ? " now" : ""}${now >= c.e ? " past" : ""}" data-key="${esc(c.key)}"
-    style="--c:${courseColor(c)};${style}" title="${esc(courseText(c))}" aria-label="${esc(courseLabel(c, now, hwCount))}">
+    data-css="--c:${courseColor(c)};${style}" title="${esc(courseText(c))}" aria-label="${esc(courseLabel(c, now, hwCount))}">
     ${time}<span class="wk-title">${esc(c.subject)}</span>
     ${absenceOf(c) ? `<span class="abs-chip ${esc(absenceOf(c).status)}">${STATUS[absenceOf(c).status]}</span>` : ""}
     ${hwCount ? `<span class="wk-meta wk-hw">${plural(hwCount, "devoir")}</span>` : ""}
@@ -490,7 +493,7 @@ function weekGrid() {
   const pct = (m) => ((m - from * 60) / span * 100).toFixed(3);
 
   const hours = Array.from({ length: to - from }, (_, i) =>
-    `<span style="top:${pct((from + i) * 60)}%">${String(from + i).padStart(2, "0")}:00</span>`).join("");
+    `<span data-css="top:${pct((from + i) * 60)}%">${String(from + i).padStart(2, "0")}:00</span>`).join("");
 
   const heads = days.map((d) => {
     const isToday = sameDay(d, now);
@@ -512,12 +515,12 @@ function weekGrid() {
     }).join("");
     const isToday = sameDay(d, now);
     const m = mins(now);
-    const line = isToday && m >= from * 60 && m <= to * 60 ? `<i class="wk-now" style="top:${pct(m)}%" aria-hidden="true"></i>` : "";
+    const line = isToday && m >= from * 60 && m <= to * 60 ? `<i class="wk-now" data-css="top:${pct(m)}%" aria-hidden="true"></i>` : "";
     return `<div class="wk-col${isToday ? " today" : ""}" role="group" aria-label="${esc(fmtTitle.format(d))}">${events}${line}</div>`;
   }).join("");
 
   const empty = timed.length || anyAllDay ? "" : '<p class="wk-empty">Aucun cours cette semaine</p>';
-  return `<div class="wk" style="--days:${days.length};--hours:${to - from}">
+  return `<div class="wk" data-css="--days:${days.length};--hours:${to - from}">
     <span class="wk-corner"></span>${heads}${allDay}<div class="wk-hours" aria-hidden="true">${hours}</div>${cols}${empty}</div>`;
 }
 
@@ -532,9 +535,9 @@ function drawDay() {
   const view = els.dayView;
   const loading = !hasCachedData() && state.syncing;
   view.setAttribute("aria-busy", String(loading));
-  if (loading) { view.innerHTML = skeletons(3); return; }
+  if (loading) { setHtml(view, skeletons(3)); return; }
 
-  if (weekMode() && hasCachedData()) { view.innerHTML = weekGrid(); return; }
+  if (weekMode() && hasCachedData()) { setHtml(view, weekGrid()); return; }
 
   const all = state.byDay.get(dayKey(state.selected)) ?? [];
   const now = nowWall();
@@ -558,7 +561,7 @@ function drawDay() {
     } else {
       msg = "<strong>Aucun cours</strong><span>Profite de ta journée.</span>";
     }
-    view.innerHTML = `${hiddenNote}<div class="empty-state">${ICON_EMPTY}${msg}</div>`;
+    setHtml(view, `${hiddenNote}<div class="empty-state">${ICON_EMPTY}${msg}</div>`);
     return;
   }
 
@@ -572,7 +575,7 @@ function drawDay() {
     parts.push(courseCard(c, now, overlapping, hwMap.get(c.key) ?? 0));
     if (lastEnd === null || c.e > lastEnd) lastEnd = c.e;
   }
-  view.innerHTML = parts.join("");
+  setHtml(view, parts.join(""));
 }
 
 const ICON_SYNC = '<svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>';
@@ -603,7 +606,7 @@ function renderStatus() {
   els.refreshBtn.classList.toggle("syncing", state.syncing);
   const paint = (el, { kind, text }, title = "") => {
     el.className = `status is-${kind}`;
-    el.innerHTML = text ? `${kind === "syncing" ? ICON_SYNC : "<i></i>"}<span>${esc(text)}</span>` : "";
+    setHtml(el, text ? `${kind === "syncing" ? ICON_SYNC : "<i></i>"}<span>${esc(text)}</span>` : "");
     el.title = title;
   };
   const visible = syncState(visibleCals());
@@ -771,11 +774,11 @@ function openCourse(c) {
     const [s, e] = c.original;
     rows.push(`<p class="info-line muted">${ICON_EDIT}<span>${esc(`Horaire corrigé d'après la description (${fmtTime.format(s)} – ${fmtTime.format(e)} dans l'agenda)`)}</span></p>`);
   }
-  if (c.courseType) rows.push(`<p class="info-line"><span class="tag" style="--c:${courseColor(c)}">${esc(c.courseType)}</span></p>`);
+  if (c.courseType) rows.push(`<p class="info-line"><span class="tag" data-css="--c:${courseColor(c)}">${esc(c.courseType)}</span></p>`);
   if (c.location) rows.push(`<p class="info-line">${ICON_PIN}<span>${esc(c.location)}</span></p>`);
   if (c.details?.length) rows.push(`<p class="info-line">${ICON_USER}<span>${esc(c.details.join(" · "))}</span></p>`);
   if (state.settings.calendars.length > 1) rows.push(`<p class="info-line">${ICON_CAL}<span>${esc(c.cal.name)}</span></p>`);
-  els.courseInfo.innerHTML = rows.join("");
+  setHtml(els.courseInfo, rows.join(""));
   els.courseInfo.style.setProperty("--c", courseColor(c));
   els.shareCourse.hidden = !navigator.share;
   els.hwText.value = "";
@@ -788,8 +791,8 @@ function renderCourseHomework() {
   const c = state.sheetCourse;
   if (!c) return;
   const items = state.homework.filter((h) => dueCourse(h)?.session === c.session);
-  els.courseHwList.innerHTML = items.map((h) =>
-    `<li class="${h.done ? "done" : ""}">${ICON_HW}<span>${esc(h.text)}</span></li>`).join("");
+  setHtml(els.courseHwList, items.map((h) =>
+    `<li class="${h.done ? "done" : ""}">${ICON_HW}<span>${esc(h.text)}</span></li>`).join(""));
   els.courseHwList.hidden = !items.length;
   const due = dueCourse({ subject: c.subject, calendarId: c.cal.id, after: afterFor(c).toISOString() });
   els.hwDue.textContent = due
@@ -847,7 +850,7 @@ function homeworkItem({ h, due }, now) {
     if (!h.done && limit <= now) { when = `${due.session ? "Cours passé" : "Date passée"} (${fmtDay.format(due.s)})`; cls = " late"; }
     else if (!h.done && due.s - now < DAY_MS) cls = " soon";
   }
-  return `<li class="hw-item${h.done ? " done" : ""}" style="--c:${color}">
+  return `<li class="hw-item${h.done ? " done" : ""}" data-css="--c:${color}">
     <input type="checkbox" class="hw-check" data-id="${esc(h.id)}" ${h.done ? "checked" : ""}
            aria-label="${esc(`${h.done ? "Fait" : "À faire"} : ${h.text}, ${h.subject}`)}">
     <div class="hw-body">
@@ -873,14 +876,14 @@ function renderHomework() {
   els.hwCount.textContent = todo.length ? `${todo.length} à faire` : "Tout est fait";
 
   if (!items.length) {
-    els.hwView.innerHTML = `<div class="empty-state">${ICON_HW}<strong>Aucun devoir</strong>
-      <span>Utilise l'ajout rapide, ou touche un cours dans l'emploi du temps : la date sera celle du prochain cours de la matière.</span></div>`;
+    setHtml(els.hwView, `<div class="empty-state">${ICON_HW}<strong>Aucun devoir</strong>
+      <span>Utilise l'ajout rapide, ou touche un cours dans l'emploi du temps : la date sera celle du prochain cours de la matière.</span></div>`);
     return;
   }
   const section = (title, list) => list.length
     ? `<section class="hw-section" aria-label="${esc(title)}"><h2>${esc(title)}</h2><ul class="card hw-list">${list.map((x) => homeworkItem(x, now)).join("")}</ul></section>`
     : "";
-  els.hwView.innerHTML = section("À faire", todo) + section("Terminés", done);
+  setHtml(els.hwView, section("À faire", todo) + section("Terminés", done));
 }
 
 els.hwView.addEventListener("change", (e) => {
@@ -1054,11 +1057,11 @@ function renderReceived() {
       });
     } catch (err) { els.receiveError.textContent = err.message; }
   }
-  els.receiveList.innerHTML = received.map(({ item, duplicate, checked }, i) => {
+  setHtml(els.receiveList, received.map(({ item, duplicate, checked }, i) => {
     const due = dueCourse(item);
     return `<li><label class="receive-item"><input type="checkbox" data-i="${i}" ${checked ? "checked" : ""} ${duplicate ? "disabled" : ""}>
       <span class="row-text"><span>${esc(item.text)}</span><small>${esc(`${item.subject} · ${due ? fmtDue(due) : "sans date"}${duplicate ? " · déjà présent" : ""}`)}</small></span></label></li>`;
-  }).join("");
+  }).join(""));
   renderReceiveCount();
 }
 
@@ -1122,7 +1125,7 @@ els.backupFile.addEventListener("change", async () => {
   const { stats } = mergeBackup(state, backup, mergeOptions());
   els.backupInfo.textContent = `${backup.exportedAt ? `Sauvegarde du ${fmtTitle.format(wall(backup.exportedAt))}. ` : ""}Rien n'est supprimé ici ; si un élément existe des deux côtés, le plus récent est gardé.${backup.ignored ? ` ${backup.ignored} élément(s) illisible(s) ignoré(s).` : ""}`;
   const line = (label, added, updated = 0) => `<li class="row"><span>${label}</span><span class="muted">${added} à ajouter${updated ? `, ${updated} à mettre à jour` : ""}</span></li>`;
-  els.backupStats.innerHTML = line("Agendas", stats.calendars) + line("Devoirs", stats.homework, stats.homeworkUpdated) + line("Absences", stats.absences, stats.absencesUpdated);
+  setHtml(els.backupStats, line("Agendas", stats.calendars) + line("Devoirs", stats.homework, stats.homeworkUpdated) + line("Absences", stats.absences, stats.absencesUpdated));
   els.backupSheet.showModal();
 });
 
@@ -1222,7 +1225,7 @@ function renderAbsences() {
   els.absCount.textContent = t.count ? plural(t.count, "absence") : "Aucune absence";
   const subjects = bySubject(state.absences, subjectKey);
   const max = subjects[0]?.total || 1;
-  els.absSummary.innerHTML = `
+  setHtml(els.absSummary, `
     <dl class="abs-totals">
       <div class="card"><dt>Total manqué</dt><dd>${t.total ? fmtDuration(t.total) : "0 h"}</dd></div>
       <div class="card unjustified"><dt>Non justifié</dt><dd>${t.unjustified ? fmtDuration(t.unjustified) : "0 h"}</dd></div>
@@ -1231,34 +1234,34 @@ function renderAbsences() {
     ${subjects.length ? `<section class="group" aria-label="Par matière"><h2>Par matière</h2><ul class="card list">${subjects.map((g) => `
       <li class="abs-subject">
         <span class="abs-name">${esc(g.subject)}</span><strong>${fmtDuration(g.total)}</strong>
-        <span class="abs-bar" aria-hidden="true"><i class="unjustified" style="width:${(g.unjustified / max * 100).toFixed(1)}%"></i><i class="justified" style="width:${(g.justified / max * 100).toFixed(1)}%"></i></span>
+        <span class="abs-bar" aria-hidden="true"><i class="unjustified" data-css="width:${(g.unjustified / max * 100).toFixed(1)}%"></i><i class="justified" data-css="width:${(g.justified / max * 100).toFixed(1)}%"></i></span>
         <small>${plural(g.count, "absence")}${g.unjustified ? ` · ${fmtDuration(g.unjustified)} non justifiées` : " · tout est justifié"}</small>
-      </li>`).join("")}</ul></section>` : ""}`;
+      </li>`).join("")}</ul></section>` : ""}`);
 
   // Matières proposées : toutes celles qui ont un relevé.
   const names = new Map(state.absences.map((r) => [subjectKey(r.subject), r.subject]));
   const chosen = names.has(els.absSubject.value) ? els.absSubject.value : "";
-  els.absSubject.innerHTML = `<option value="">Toutes les matières</option>` + [...names]
-    .sort((a, b) => a[1].localeCompare(b[1], "fr")).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
+  setHtml(els.absSubject, `<option value="">Toutes les matières</option>` + [...names]
+    .sort((a, b) => a[1].localeCompare(b[1], "fr")).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join(""));
   els.absSubject.value = chosen;
 
   const days = Number(els.absPeriod.value);
   const since = days ? toInstant(addDays(startOfDay(nowWall()), -days)) : null;
   const list = filterRecords(state.absences, { filter: els.absFilter.value, subject: chosen, since }, subjectKey);
   if (!list.length) {
-    els.absHistory.innerHTML = `<div class="empty-state">${ICON_ABSENT}<strong>${state.absences.length ? "Rien pour ces filtres" : "Aucun relevé"}</strong>
-      <span>${state.absences.length ? "Change le statut, la matière ou la période." : "Touche un cours commencé ou passé pour indiquer si tu étais présent ou absent."}</span></div>`;
+    setHtml(els.absHistory, `<div class="empty-state">${ICON_ABSENT}<strong>${state.absences.length ? "Rien pour ces filtres" : "Aucun relevé"}</strong>
+      <span>${state.absences.length ? "Change le statut, la matière ou la période." : "Touche un cours commencé ou passé pour indiquer si tu étais présent ou absent."}</span></div>`);
     return;
   }
   const sum = list.filter(isAbsence).reduce((n, r) => n + durationMs(r), 0);
-  els.absHistory.innerHTML = `<p class="search-count">${`${list.length} cours`}${sum ? ` · ${fmtDuration(sum)} manquées` : ""}</p>
+  setHtml(els.absHistory, `<p class="search-count">${`${list.length} cours`}${sum ? ` · ${fmtDuration(sum)} manquées` : ""}</p>
     <ul class="card list">${list.map((r) => {
       const s = wall(r.start), e = wall(r.end);
       return `<li><button type="button" class="abs-item" data-abs="${esc(r.id)}">
         <span class="row-text"><span>${esc(r.subject)}</span>
           <small>${esc(`${fmtDay.format(s)} · ${fmtTime.format(s)} – ${fmtTime.format(e)}${r.reason ? ` · ${r.reason}` : ""}`)}</small></span>
         <span class="abs-chip ${esc(r.status)}">${STATUS[r.status]}</span></button></li>`;
-    }).join("")}</ul>`;
+    }).join("")}</ul>`);
 }
 
 for (const el of [els.absFilter, els.absSubject, els.absPeriod]) el.addEventListener("change", renderAbsences);
@@ -1360,13 +1363,11 @@ function campusCard(x) {
     alert = `<span class="campus-alert">Date limite · ${left}</span>`;
   }
   const [a, b] = x.colors ?? ["#0B5FD0", "#004CE1"];
-  const art = x.image
-    ? `<img src="${esc(x.image)}" alt="" loading="lazy">`
-    : `<svg viewBox="0 0 24 24" aria-hidden="true">${CAMPUS_ICONS[x.icon] ?? CAMPUS_ICONS.bolt}</svg>`;
+  const art = `<svg viewBox="0 0 24 24" aria-hidden="true">${CAMPUS_ICONS[x.icon] ?? CAMPUS_ICONS.bolt}</svg>`;
   const link = x.url
     ? `<button type="button" class="text-btn small" data-url="${esc(x.url)}" aria-label="${esc(`En savoir plus : ${x.title}, ${x.campus} (ouvre le navigateur)`)}">En savoir plus</button>` : "";
   return `<li class="card campus-card">
-    <div class="campus-art" style="--a:${esc(a)};--b:${esc(b)}">${art}<span class="campus-badge">${esc(x.campus)}</span>${alert}</div>
+    <div class="campus-art" data-css="--a:${esc(a)};--b:${esc(b)}">${art}<span class="campus-badge">${esc(x.campus)}</span>${alert}</div>
     <div class="campus-body">
       <p class="campus-date">${esc(campusWhen(x))}</p>
       <h2>${esc(x.title)}</h2>
@@ -1379,12 +1380,12 @@ function renderCampus() {
   els.campusName.textContent = state.campus.campus ?? "";
   const items = campusItems(state.campusFilter);
   if (!items.length) {
-    els.campusView.innerHTML = `<div class="empty-state">${ICON_CAL}<strong>${state.campusFilter === "event" ? "Aucun événement à venir" : "Aucune news"}</strong>
-      <span>De nouvelles infos arriveront avec une prochaine mise à jour de l'application.</span></div>`;
+    setHtml(els.campusView, `<div class="empty-state">${ICON_CAL}<strong>${state.campusFilter === "event" ? "Aucun événement à venir" : "Aucune news"}</strong>
+      <span>De nouvelles infos arriveront avec une prochaine mise à jour de l'application.</span></div>`);
     return;
   }
-  els.campusView.innerHTML = `<ul class="campus-grid">${items.map(campusCard).join("")}</ul>
-    <p class="footer muted">Source : univ-reunion.fr · infos relevées le ${esc(fmtDay.format(campusDate(state.campus.updatedAt)))}</p>`;
+  setHtml(els.campusView, `<ul class="campus-grid">${items.map(campusCard).join("")}</ul>
+    <p class="footer muted">Source : univ-reunion.fr · infos relevées le ${esc(fmtDay.format(campusDate(state.campus.updatedAt)))}</p>`);
 }
 
 async function loadCampus() {
@@ -1499,16 +1500,16 @@ function runSearch() {
   const tokens = norm(q).split(/\s+/).filter(Boolean);
   if (!tokens.length) {
     const recent = loadRecent();
-    els.searchPanel.innerHTML = recent.length
+    setHtml(els.searchPanel, recent.length
       ? `<div class="recent"><div class="recent-head"><h2>Recherches récentes</h2>
            <button type="button" class="text-btn small" data-clear-recent>Effacer</button></div>
          <div class="chip-list">${recent.map((r) => `<button type="button" class="chip" data-q="${esc(r)}">${esc(r)}</button>`).join("")}</div></div>`
-      : `<p class="search-hint">Tape le nom d'une matière (ex. <strong>R3.10</strong>), une salle ou un enseignant : les cours des ${SEARCH_DAYS} prochains jours s'affichent.</p>`;
+      : `<p class="search-hint">Tape le nom d'une matière (ex. <strong>R3.10</strong>), une salle ou un enseignant : les cours des ${SEARCH_DAYS} prochains jours s'affichent.</p>`);
     return;
   }
   const results = getIndex().filter((r) => tokens.every((t) => r.text.includes(t))).slice(0, 100);
   if (!results.length) {
-    els.searchPanel.innerHTML = `<div class="empty-state"><strong>Aucun cours trouvé</strong><span>Rien ne correspond à « ${esc(q.trim())} » dans les ${SEARCH_DAYS} prochains jours.</span></div>`;
+    setHtml(els.searchPanel, `<div class="empty-state"><strong>Aucun cours trouvé</strong><span>Rien ne correspond à « ${esc(q.trim())} » dans les ${SEARCH_DAYS} prochains jours.</span></div>`);
     announceSearch(0);
     return;
   }
@@ -1518,12 +1519,12 @@ function runSearch() {
     if (groups.at(-1)?.k !== k) groups.push({ k, d: c.s, list: [] });
     groups.at(-1).list.push(c);
   }
-  els.searchPanel.innerHTML = `<p class="search-count">${results.length} cours${results.length === 100 ? " (100 premiers)" : ""}</p>` +
+  setHtml(els.searchPanel, `<p class="search-count">${results.length} cours${results.length === 100 ? " (100 premiers)" : ""}</p>` +
     groups.map((g) => `<section class="result-day"><h2>${esc(sameDay(g.d, nowWall()) ? "Aujourd'hui" : fmtTitle.format(g.d))}</h2>
-      <ul class="card result-list">${g.list.map((c) => `<li><button type="button" class="result" data-key="${esc(c.key)}" style="--c:${courseColor(c)}">
+      <ul class="card result-list">${g.list.map((c) => `<li><button type="button" class="result" data-key="${esc(c.key)}" data-css="--c:${courseColor(c)}">
         <span class="result-time">${c.allDay ? "Journée" : `${fmtTime.format(c.s)}<small>${fmtTime.format(c.e)}</small>`}</span>
         <span class="result-body"><span class="result-title">${esc(c.subject)}${c.courseType ? ` · ${esc(c.courseType)}` : ""}</span>
-        ${c.location ? `<span class="result-meta">${esc(c.location)}</span>` : ""}</span></button></li>`).join("")}</ul></section>`).join("");
+        ${c.location ? `<span class="result-meta">${esc(c.location)}</span>` : ""}</span></button></li>`).join("")}</ul></section>`).join(""));
   announceSearch(results.length);
 }
 
@@ -1618,24 +1619,25 @@ async function changeSettings(fn) {
 
 function renderSettings() {
   const cals = state.settings.calendars;
-  els.calList.innerHTML = cals.map((cal) => {
+  setHtml(els.calList, cals.map((cal) => {
     const at = cacheOf(cal.id)?.fetchedAt;
     const err = state.errors.get(cal.id);
     const badge = err ? `<span class="cal-alert">${isNetworkError(err) ? "Hors ligne" : "Erreur"}</span>` : "";
     const reason = isNetworkError(err) ? "Serveur injoignable." : err?.split("\n")[0];
     const sub = err ? `${reason}${at ? ` Données de ${fmtSync(new Date(at))}.` : ""}` : isFileUrl(cal.url) ? (at ? `Fichier importé ${fmtSync(new Date(at))}` : "Fichier à importer de nouveau") : at ? `Mis à jour ${fmtSync(new Date(at))}` : "Jamais synchronisé";
-    return `<li class="cal-row" style="--c:${esc(cal.color)}">
+    return `<li class="cal-row" data-css="--c:${esc(cal.color)}">
       <span class="cal-dot" aria-hidden="true"></span>
       <span class="row-text"><span>${esc(cal.name)}</span><small>${esc(sub)}</small></span>${badge}
       <input type="checkbox" class="switch" role="switch" data-cal-toggle="${esc(cal.id)}" ${cal.visible ? "checked" : ""}
              aria-label="${esc(`Afficher l'agenda ${cal.name}`)}">
       <button type="button" class="icon-btn small" data-cal-edit="${esc(cal.id)}" aria-label="${esc(`Modifier l'agenda ${cal.name}`)}">${ICON_EDIT}</button>
     </li>`;
-  }).join("");
+  }).join(""));
   els.optHidePast.checked = state.settings.hidePast;
   els.optShowWeekend.checked = state.settings.showWeekend;
   els.optLowData.checked = state.settings.lowData;
   els.optFixTimes.checked = state.settings.fixTimes;
+  els.optCrashReports.checked = state.settings.crashReports;
   for (const r of document.querySelectorAll('input[name="timezone"]')) r.checked = r.value === state.settings.timezone;
   for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === state.settings.theme;
   renderStatus();
@@ -1646,7 +1648,7 @@ for (const radio of document.querySelectorAll('input[name="theme"]')) {
   radio.addEventListener("change", () => crossfade(() => { changeSettings((s) => { s.theme = radio.value; }); }));
 }
 
-for (const [el, key] of [[els.optHidePast, "hidePast"], [els.optShowWeekend, "showWeekend"], [els.optLowData, "lowData"], [els.optAnimations, "animations"]]) {
+for (const [el, key] of [[els.optHidePast, "hidePast"], [els.optShowWeekend, "showWeekend"], [els.optLowData, "lowData"], [els.optAnimations, "animations"], [els.optCrashReports, "crashReports"]]) {
   el.addEventListener("change", () => changeSettings((s) => { s[key] = el.checked; }));
 }
 
@@ -1696,8 +1698,8 @@ function openCalEditor(cal) {
   pickedIcs = null;
   els.calFile.textContent = isFileUrl(cal?.url) ? `Fichier actuel : ${cal.url.slice(FILE_URL.length)}` : "";
   els.calDelete.hidden = !cal;
-  els.calColors.innerHTML = CAL_COLORS.map(([c, label]) => `<label class="swatch" style="--c:${c}">
-      <input type="radio" name="calColor" value="${c}" ${c === color ? "checked" : ""} aria-label="${label}"><span aria-hidden="true"></span></label>`).join("");
+  setHtml(els.calColors, CAL_COLORS.map(([c, label]) => `<label class="swatch" data-css="--c:${c}">
+      <input type="radio" name="calColor" value="${c}" ${c === color ? "checked" : ""} aria-label="${label}"><span aria-hidden="true"></span></label>`).join(""));
   els.calEditor.showModal();
   (cal ? els.calName : els.calUrl).focus();
 }
@@ -1811,6 +1813,60 @@ async function openLink(url) {
 }
 
 els.privacyLink.addEventListener("click", () => openLink(isNative ? PRIVACY_URL : new URL("privacy.html", location.href).href));
+
+// ---------- Rapports d'erreur anonymes ----------
+
+const crashes = []; // erreurs nettoyées depuis l'ouverture, pour le diagnostic
+let crashActive = false; // vrai seulement si l'application a été compilée avec un DSN
+let settingsLoaded = false; // avant, le choix de l'utilisateur n'est pas connu
+const identity = { version: VERSION, system: systemName(navigator.userAgent), edition: isNative ? "application" : "web" };
+
+/** Textes de l'utilisateur : aucun ne doit figurer dans un rapport. */
+const personalTexts = () => [
+  ...state.settings.calendars.flatMap((c) => [c.name, c.url]),
+  ...state.courses.flatMap((c) => [c.subject, c.location, ...(c.details ?? [])]),
+  ...state.homework.flatMap((h) => [h.subject, h.text]),
+  ...state.absences.flatMap((r) => [r.subject, r.reason]),
+];
+
+function recordCrash(error) {
+  if (!(error instanceof Error) || crashes.length >= MAX_REPORTS) return;
+  try {
+    const event = beforeSend(makeEvent(error, identity), personalTexts());
+    if (!event) return;
+    const same = (e) => JSON.stringify(e.exception) === JSON.stringify(event.exception);
+    if (crashes.some(same)) return;
+    crashes.push(event);
+    if (crashActive && settingsLoaded && state.settings.crashReports) invoke("send_report", { event }).catch(() => {});
+  } catch {} // un rapport ne doit jamais provoquer une autre erreur
+}
+window.addEventListener("error", (e) => recordCrash(e.error));
+window.addEventListener("unhandledrejection", (e) => recordCrash(e.reason));
+
+async function startCrashReports() {
+  settingsLoaded = true;
+  try { crashActive = await invoke("crash_reports_available"); } catch {}
+  els.crashRow.hidden = !crashActive;
+  if (crashActive) els.networkInfo.textContent = "L'application se connecte aux adresses de tes agendas, pour télécharger les emplois du temps. Elle peut aussi envoyer les rapports d'erreur ci-dessous.";
+  try {
+    const location = await invoke("take_crash"); // arrêt brutal du moteur Rust la fois précédente
+    if (location) recordCrash(Object.assign(new Error(location), { name: "RustPanic", stack: "" }));
+  } catch {}
+}
+
+els.copyDiagnostic.addEventListener("click", async () => {
+  const text = reportText({
+    ...identity,
+    screen: `${innerWidth}×${innerHeight} (×${Math.round(devicePixelRatio * 100) / 100})`,
+    language: navigator.language,
+    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    settings: state.settings,
+    counts: { calendars: state.settings.calendars.length, courses: state.courses.length, homework: state.homework.length, absences: state.absences.length },
+    sync: `${syncState(state.settings.calendars).kind}, ${state.errors.size} agenda(s) en erreur`,
+    errors: crashes,
+  });
+  toast((await copyText(text)) ? "Rapport copié. Il ne contient ni lien, ni cours, ni devoir." : "Copie impossible sur cet appareil");
+});
 
 // ---------- Version web : installation ----------
 
@@ -2089,6 +2145,7 @@ async function boot() {
   try { setMode(localStorage.getItem(VIEW_KEY)); } catch { setMode("week"); }
   await loadCampus();
   try { state.settings = { ...state.settings, ...(await invoke("load_settings")) }; } catch {}
+  startCrashReports();
   applyTheme(state.settings.theme === "light" ? "light" : "dark");
   applyMotion(state.settings.animations);
   setZone(state.settings.timezone);

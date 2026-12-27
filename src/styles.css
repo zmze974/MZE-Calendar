@@ -1055,6 +1055,8 @@ label.row { cursor: pointer; }
   scroll-behavior: auto !important;
 }
 
+.crash-row { padding: 4px 0; }
+
 /* ---------- Version web ---------- */
 
 .install-card { display: block; width: 100%; padding: 14px 16px; text-align: left; color: inherit; font: inherit; }

@@ -2,6 +2,8 @@
 // Les données sont dans IndexedDB, sur l'appareil.
 
 import { parseCalendar, localIso } from "./ics-parser.js";
+import { SENTRY_DSN } from "./config.js";
+import { beforeSend, envelope, parseDsn } from "./diagnostics.js";
 import { OPTIONAL_TABS, isFileUrl } from "./transfer.js";
 
 // GitHub Pages partage le même stockage entre tous les sites d'un compte : nom explicite.
@@ -42,7 +44,7 @@ const updateCache = (change) => transaction("readwrite", (s) => {
 });
 
 const DEFAULTS = { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, fixTimes: false,
-  timezone: "local", mobileTabs: ["homework", "campus"], animations: null };
+  timezone: "local", mobileTabs: ["homework", "campus"], animations: null, crashReports: true };
 
 export function normalizeUrl(raw) {
   if (isFileUrl(raw)) return raw;
@@ -62,7 +64,7 @@ function sanitize(s) {
     }),
     theme: s.theme === "light" ? "light" : "dark",
     timezone: s.timezone === "reunion" ? "reunion" : "local",
-    hidePast: !!s.hidePast, showWeekend: !!s.showWeekend, lowData: !!s.lowData, fixTimes: !!s.fixTimes,
+    hidePast: !!s.hidePast, showWeekend: !!s.showWeekend, lowData: !!s.lowData, fixTimes: !!s.fixTimes, crashReports: s.crashReports !== false,
     mobileTabs: OPTIONAL_TABS.filter((t) => s.mobileTabs?.includes(t)).slice(0, 2),
     animations: typeof s.animations === "boolean" ? s.animations : null,
   };
@@ -160,6 +162,13 @@ const commands = {
   open_link: async ({ url }) => {
     if (!/^https?:\/\//i.test(url)) throw "lien non autorisé";
     window.open(url, "_blank", "noopener,noreferrer");
+  },
+  crash_reports_available: async () => parseDsn(SENTRY_DSN) !== null,
+  take_crash: async () => null,
+  send_report: async ({ event }) => {
+    const target = parseDsn(SENTRY_DSN);
+    if (!target || !beforeSend(event) || !(await commands.load_settings()).crashReports) return;
+    await fetch(target.url, { method: "POST", body: envelope(event), credentials: "omit", referrerPolicy: "no-referrer", keepalive: true });
   },
   reset_data: () => transaction("readwrite", (s) => { s.clear(); }),
 };

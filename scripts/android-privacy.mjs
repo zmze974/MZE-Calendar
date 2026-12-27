@@ -1,0 +1,29 @@
+// À lancer après « tauri android init » : le projet Android généré laisse Google
+// sauvegarder les données de l'application sur Drive. Ici, tout reste sur l'appareil.
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const main = fileURLToPath(new URL("../src-tauri/gen/android/app/src/main/", import.meta.url));
+const path = `${main}AndroidManifest.xml`;
+let xml = readFileSync(path, "utf8");
+xml = xml.replace(/\s+android:(allowBackup|dataExtractionRules|fullBackupContent)="[^"]*"/g, "");
+if (xml.split("<application").length !== 2) throw new Error("AndroidManifest.xml : <application> introuvable");
+xml = xml.replace("<application", '<application\n        android:allowBackup="false"\n        android:dataExtractionRules="@xml/data_extraction_rules"');
+writeFileSync(path, xml);
+
+const domains = ["root", "file", "database", "sharedpref", "external"].map((d) => `        <exclude domain="${d}" path="." />`).join("\n");
+mkdirSync(`${main}res/xml`, { recursive: true });
+writeFileSync(`${main}res/xml/data_extraction_rules.xml`, `<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+${domains}
+    </cloud-backup>
+    <device-transfer>
+${domains}
+    </device-transfer>
+</data-extraction-rules>
+`);
+
+const forbidden = xml.match(/android\.permission\.(?!INTERNET")[A-Z_]+|com\.google\.android\.gms\.permission\.AD_ID/g);
+if (forbidden) throw new Error(`Permission inattendue : ${forbidden.join(", ")}`);
+console.log("Android : sauvegarde cloud désactivée, seule la permission INTERNET est demandée.");

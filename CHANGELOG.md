@@ -14,6 +14,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `.gitignore` couvre les fichiers `.env`, `.ics`, clés de signature et binaires ; lien ADE retiré des tests.
 
 ### Ajouté
+- Rapports d'erreur anonymes (Sentry), absents sans `SENTRY_DSN` et désactivables dans Réglages ; bouton « Copier le rapport de diagnostic ».
+- Sécurité : HTML filtré par liste blanche, CSP sans `unsafe-inline`, sauvegarde automatique de Google désactivée sur Android.
 - Version web installable (PWA) pour iPhone et navigateur : hors ligne, données gardées sur l'appareil, tutoriel d'installation.
 - Version web : import d'un fichier `.ics` quand l'établissement bloque la lecture depuis un navigateur.
 - Page « Politique de confidentialité et mentions légales » (`privacy.html`).

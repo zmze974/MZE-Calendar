@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseDsn } from "../src/diagnostics.js";
+import { env } from "./env.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const out = join(root, "dist-web");
@@ -12,7 +14,7 @@ cpSync(join(root, "web"), out, { recursive: true });
 cpSync(join(root, "LICENSE"), join(out, "LICENSE.txt"));
 
 // connect-src : les agendas sont hébergés par chaque établissement, à une adresse inconnue d'avance.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
 const head = `<meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="${CSP}">
   <meta name="referrer" content="no-referrer">
@@ -27,6 +29,11 @@ const index = join(out, "index.html");
 const html = readFileSync(index, "utf8");
 if (html.split('<meta charset="utf-8">').length !== 2) throw new Error("index.html : balise charset introuvable");
 writeFileSync(index, html.replace('<meta charset="utf-8">', () => head));
+
+const dsn = env("SENTRY_DSN");
+if (dsn && !parseDsn(dsn)) throw new Error("SENTRY_DSN invalide : attendu https://cle@hote/numero");
+writeFileSync(join(out, "config.js"), `export const SENTRY_DSN = ${JSON.stringify(dsn)};\n`);
+console.log(`Rapports d'erreur : ${dsn ? "activés" : "absents (pas de SENTRY_DSN)"}`);
 
 const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
   .map((f) => relative(out, join(f.parentPath, f.name)).split(sep).join("/")).filter((f) => f !== "sw.js").sort();

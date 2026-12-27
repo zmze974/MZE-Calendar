@@ -33,6 +33,8 @@ jobs:
         run: cargo test --manifest-path src-tauri/Cargo.toml
       - name: Build (.exe NSIS + .msi)
         run: npx tauri build
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
 
       - uses: actions/upload-artifact@v4
         with:
