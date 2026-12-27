@@ -56,6 +56,10 @@
         <span>Devoirs</span>
         <span id="hwBadge" class="badge" hidden=""></span>
       </button>
+      <button class="tab" type="button" data-tab="absences">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"></circle><path d="M3 21a7 7 0 0 1 11-5.7M16.5 16.5l5 5M21.5 16.5l-5 5"></path></svg>
+        <span>Absences</span>
+      </button>
       <button class="tab" type="button" data-tab="campus">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-5 9 5-9 5zM21 10v5"></path><path d="M7 12.5V17c0 1 2.2 2.5 5 2.5s5-1.5 5-2.5v-4.5"></path></svg>
         <span>Campus</span>
@@ -80,6 +84,10 @@
               <label><input type="radio" name="scheduleMode" value="week"><span>Semaine</span></label>
               <label><input type="radio" name="scheduleMode" value="day"><span>Jour</span></label>
             </div>
+            <!-- Mobile : accès permanent, même si l'onglet est retiré de la barre du bas -->
+            <button id="absBtn" class="icon-btn mobile-only" type="button" aria-label="Absences">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="8" r="4"></circle><path d="M3 21a7 7 0 0 1 11-5.7M16.5 16.5l5 5M21.5 16.5l-5 5"></path></svg>
+            </button>
             <button id="refreshBtn" class="icon-btn" type="button" aria-label="Actualiser l'emploi du temps">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"></path></svg>
             </button>
@@ -136,6 +144,39 @@
         </div>
       </header>
       <div id="hwView" class="hw-view"></div>
+    </main>
+
+    <!-- ----- Onglet Absences ----- -->
+    <main id="viewAbsences" class="view" aria-labelledby="absTitle" hidden="">
+      <header class="topbar">
+        <div class="topbar-row">
+          <div class="title-block">
+            <p id="absCount" class="eyebrow"></p>
+            <h1 id="absTitle" tabindex="-1">Absences</h1>
+          </div>
+        </div>
+      </header>
+      <div class="page abs-page">
+        <div id="absSummary"></div>
+        <section class="group" aria-labelledby="absHistoryTitle">
+          <h2 id="absHistoryTitle">Historique</h2>
+          <div class="abs-filters">
+            <label><span class="sr-only">Statut</span><select id="absFilter">
+              <option value="absent">Toutes les absences</option>
+              <option value="unjustified">Non justifiées</option>
+              <option value="justified">Justifiées</option>
+              <option value="present">Présences</option>
+            </select></label>
+            <label><span class="sr-only">Matière</span><select id="absSubject"></select></label>
+            <label><span class="sr-only">Période</span><select id="absPeriod">
+              <option value="">Depuis le début</option>
+              <option value="30">30 derniers jours</option>
+              <option value="7">7 derniers jours</option>
+            </select></label>
+          </div>
+          <div id="absHistory"></div>
+        </section>
+      </div>
     </main>
 
     <!-- ----- Onglet Campus ----- -->
@@ -228,6 +269,16 @@
             </div>
           </section>
 
+          <section class="group mobile-only" aria-labelledby="tabsTitle">
+            <h2 id="tabsTitle">Barre du bas</h2>
+            <p class="group-hint">Choisis jusqu'à 2 onglets, en plus de l'emploi du temps et des réglages.</p>
+            <div class="card list">
+              <div class="row"><label for="tabHomework" class="row-text">Devoirs</label><button type="button" class="text-btn small" data-open-tab="homework" aria-label="Ouvrir Devoirs">Ouvrir</button><input id="tabHomework" class="switch" type="checkbox" role="switch" data-mobile-tab="homework"></div>
+              <div class="row"><label for="tabAbsences" class="row-text">Absences</label><button type="button" class="text-btn small" data-open-tab="absences" aria-label="Ouvrir Absences">Ouvrir</button><input id="tabAbsences" class="switch" type="checkbox" role="switch" data-mobile-tab="absences"></div>
+              <div class="row"><label for="tabCampus" class="row-text">Campus</label><button type="button" class="text-btn small" data-open-tab="campus" aria-label="Ouvrir Campus">Ouvrir</button><input id="tabCampus" class="switch" type="checkbox" role="switch" data-mobile-tab="campus"></div>
+            </div>
+          </section>
+
           <section class="group" aria-labelledby="exportTitle">
             <h2 id="exportTitle">Calendrier perso</h2>
             <p class="group-hint">Retrouve tes devoirs dans Google Calendar, Apple Calendar ou Outlook : enregistre le fichier, puis importe ce fichier dans ton application.</p>
@@ -247,7 +298,7 @@
         <section class="group" aria-labelledby="privacyTitle">
           <h2 id="privacyTitle">Confidentialité &amp; RGPD</h2>
           <div class="card privacy">
-            <p><strong>Zéro compte, zéro pub, zéro statistique.</strong> Tes liens, tes cours et tes devoirs restent sur ton appareil.</p>
+            <p><strong>Zéro compte, zéro pub, zéro statistique.</strong> Tes liens, tes cours, tes devoirs et tes absences restent sur ton appareil.</p>
             <p>L'application se connecte uniquement aux adresses de tes agendas, pour télécharger les emplois du temps.</p>
             <button id="resetBtn" class="btn-danger" type="button">Réinitialiser mes données</button>
           </div>
@@ -297,6 +348,19 @@
         Partager
       </button>
     </div>
+    <section id="absGroup" class="group" aria-labelledby="courseAbsTitle">
+      <h2 id="courseAbsTitle">Présence</h2>
+      <div class="card segmented abs-choice" role="radiogroup" aria-labelledby="courseAbsTitle">
+        <label><input type="radio" name="absStatus" value="present"><span>Présent</span></label>
+        <label><input type="radio" name="absStatus" value="unjustified"><span>Absent non justifié</span></label>
+        <label><input type="radio" name="absStatus" value="justified"><span>Absent justifié</span></label>
+      </div>
+      <div id="absReasonRow" class="card form-card" hidden="">
+        <label for="absReason">Motif <span class="muted">(facultatif)</span></label>
+        <input id="absReason" type="text" maxlength="200" autocomplete="off" placeholder="Ex. rendez-vous médical">
+      </div>
+      <button id="absClear" class="text-btn small" type="button" hidden="">Effacer le marquage</button>
+    </section>
     <section class="group" aria-labelledby="courseHwTitle">
       <h2 id="courseHwTitle">Devoirs</h2>
       <ul id="courseHwList" class="course-hw"></ul>

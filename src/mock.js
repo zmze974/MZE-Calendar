@@ -2,7 +2,7 @@
 // navigateur classique (sans Tauri), pour travailler sur l'UI rapidement.
 // Mêmes commandes et mêmes événements que le backend Rust.
 
-const KEYS = { settings: "mze-mock-settings", cache: "mze-mock-cache", homework: "mze-mock-homework" };
+const KEYS = { settings: "mze-mock-settings", cache: "mze-mock-cache", homework: "mze-mock-homework", absences: "mze-mock-absences" };
 const listeners = new Set();
 
 const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
@@ -73,7 +73,7 @@ export async function mockListen(event, cb) {
 
 export async function mockInvoke(cmd, args = {}) {
   await sleep(120);
-  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local" });
+  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"] });
   // Ancien format de l'aperçu (un seul lien)
   if (settings.icsUrl && !settings.calendars?.length) {
     settings.calendars = [{ id: "main", name: "Mon emploi du temps", color: "#0A84FF", url: settings.icsUrl, visible: true }];
@@ -106,6 +106,8 @@ export async function mockInvoke(cmd, args = {}) {
     case "export_ics": window.__lastExport = args.content; return true;
     case "load_homework": return read(KEYS.homework, []);
     case "save_homework": write(KEYS.homework, args.items); return null;
+    case "load_absences": return read(KEYS.absences, []);
+    case "save_absences": write(KEYS.absences, args.items); return null;
     case "reset_data": for (const k of Object.values(KEYS)) localStorage.removeItem(k); return null;
     default: throw `Commande inconnue : ${cmd}`;
   }

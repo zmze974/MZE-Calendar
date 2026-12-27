@@ -1,6 +1,7 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
 import { mockInvoke, mockListen } from "./mock.js";
 import { buildIcs } from "./ics-export.js";
+import { STATUS, bySubject, durationMs, filterRecords, findRecord, isAbsence, setRecord, totals } from "./absences.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
 // Hors Tauri (navigateur classique), mock.js fournit des données factices.
@@ -38,10 +39,12 @@ function crossfade(fn) {
 const $ = (id) => document.getElementById(id);
 const els = Object.fromEntries([
   "splash", "onboarding", "onboardingForm", "onboardingUrl", "onboardingError", "onboardingSubmit", "helpBtn", "help",
-  "app", "viewSchedule", "viewHomework", "viewCampus", "viewSettings", "campusName", "campusTitle", "campusView", "settingsTitle",
+  "app", "viewSchedule", "viewHomework", "viewAbsences", "viewCampus", "viewSettings", "campusName", "campusTitle", "campusView", "settingsTitle",
  "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn",
   "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
   "hwView", "hwCount", "hwTitle", "hwBadge",
+  "absBtn", "absTitle", "absCount", "absSummary", "absHistory", "absFilter", "absSubject", "absPeriod",
+  "absGroup", "absReasonRow", "absReason", "absClear",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -50,13 +53,14 @@ const els = Object.fromEntries([
 ].map((id) => [id, $(id)]));
 
 const state = {
-  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local" },
+  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"] },
   offline: !navigator.onLine,
   cache: { calendars: {} },
   courses: [],          // cours des agendas visibles, triés
   byDay: new Map(),
   byKey: new Map(),
   homework: [],
+  absences: [],         // présences et absences marquées
   selected: startOfDay(nowWall()),
   tab: "schedule",
   mode: "week",         // emploi du temps sur grand écran : "week" | "day"
@@ -311,6 +315,7 @@ const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 const ICON_EMPTY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/></svg>';
+const ICON_ABSENT = els.absBtn.innerHTML;
 const ICON_HW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></svg>';
 const ICON_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
@@ -380,6 +385,8 @@ function courseLabel(c, now, hwCount) {
   if (now >= c.s && now < c.e) parts.push(`en cours, fin dans ${fmtDuration(c.e - now)}`);
   else if (now >= c.e) parts.push("terminé");
   if (c.corrected) parts.push("horaire corrigé");
+  const mark = absenceOf(c);
+  if (mark) parts.push(STATUS[mark.status]);
   if (hwCount) parts.push(plural(hwCount, "devoir"));
   return parts.join(", ");
 }
@@ -392,6 +399,8 @@ function courseCard(c, now, overlapping, hwCount) {
   const tag = c.courseType ? `<span class="tag">${esc(c.courseType)}</span>` : "";
   const calChip = multi() ? `<span class="cal-chip">${esc(c.cal.name)}</span>` : "";
   const hw = hwCount ? `<span class="hw-flag">${ICON_HW}${plural(hwCount, "devoir")}</span>` : "";
+  const mark = absenceOf(c);
+  const abs = mark ? `<span class="abs-chip ${esc(mark.status)}">${STATUS[mark.status]}</span>` : "";
   let live = "";
   if (isNow) {
     const pct = Math.min(100, Math.max(0, ((now - c.s) / (c.e - c.s)) * 100));
@@ -406,7 +415,7 @@ function courseCard(c, now, overlapping, hwCount) {
     <span class="course-bar" aria-hidden="true"></span>
     <span class="course-body" aria-hidden="true">
       <span class="course-head"><span class="course-title">${esc(c.subject)}</span>${tag}</span>
-      ${location}${details}${calChip || hw ? `<span class="chips">${calChip}${hw}</span>` : ""}${live}
+      ${location}${details}${calChip || hw || abs ? `<span class="chips">${calChip}${hw}${abs}</span>` : ""}${live}
     </span>
   </button>`;
 }
@@ -444,6 +453,7 @@ function weekEvent(c, now, hwCount, { style = "", cls = "" } = {}) {
   return `<button type="button" class="wk-event${cls}${isNow ? " now" : ""}${now >= c.e ? " past" : ""}" data-key="${esc(c.key)}"
     style="--c:${courseColor(c)};${style}" title="${esc(courseText(c))}" aria-label="${esc(courseLabel(c, now, hwCount))}">
     ${time}<span class="wk-title">${esc(c.subject)}</span>
+    ${absenceOf(c) ? `<span class="abs-chip ${esc(absenceOf(c).status)}">${STATUS[absenceOf(c).status]}</span>` : ""}
     ${hwCount ? `<span class="wk-meta wk-hw">${plural(hwCount, "devoir")}</span>` : ""}
     ${c.location ? `<span class="wk-meta">${esc(c.location)}</span>` : ""}
     ${c.details?.length ? `<span class="wk-meta">${esc(c.details.join(" · "))}</span>` : ""}
@@ -613,6 +623,8 @@ function render() {
   renderDay();
   renderStatus();
   renderHomework();
+  renderTabbar();
+  if (state.tab === "absences") renderAbsences();
   if (state.tab === "settings") renderSettings();
   if (isSearching()) runSearch();
 }
@@ -743,6 +755,7 @@ function openCourse(c) {
   els.shareCourse.hidden = !navigator.share;
   els.hwText.value = "";
   renderCourseHomework();
+  renderCourseAbsence();
   els.courseSheet.showModal();
 }
 
@@ -864,12 +877,124 @@ els.hwView.addEventListener("click", (e) => {
 });
 
 // ---------------------------------------------------------------------------
+// Absences
+// ---------------------------------------------------------------------------
+
+const absenceOf = (c) => findRecord(state.absences, c, toInstant(c.s));
+
+function updateAbsences(fn) {
+  const previous = state.absences;
+  state.absences = fn(previous);
+  const redraw = () => { renderDay(); renderAbsences(); renderCourseAbsence(); };
+  redraw();
+  invoke("save_absences", { items: state.absences }).catch((err) => {
+    state.absences = previous;
+    redraw();
+    toast(`Absence non enregistrée : ${err}`);
+  });
+}
+
+/** Marquage dans la fiche : seulement pour un cours commencé, ou déjà marqué. */
+function renderCourseAbsence() {
+  const c = state.sheetCourse;
+  if (!c) return;
+  const mark = absenceOf(c);
+  els.absGroup.hidden = c.allDay || (nowWall() < c.s && !mark);
+  for (const r of document.querySelectorAll('input[name="absStatus"]')) r.checked = r.value === mark?.status;
+  els.absReasonRow.hidden = mark?.status !== "justified";
+  if (document.activeElement !== els.absReason) els.absReason.value = mark?.reason ?? "";
+  els.absClear.hidden = !mark;
+}
+
+function markCourse(status) {
+  const c = state.sheetCourse;
+  if (!c) return;
+  updateAbsences((list) => setRecord(list, c, status, { s: toInstant(c.s), e: toInstant(c.e), reason: els.absReason.value }));
+}
+
+for (const radio of document.querySelectorAll('input[name="absStatus"]')) {
+  radio.addEventListener("change", () => { markCourse(radio.value); announce(`${STATUS[radio.value]}, enregistré`); });
+}
+els.absReason.addEventListener("change", () => markCourse("justified"));
+els.absReason.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); els.absReason.blur(); } });
+els.absClear.addEventListener("click", () => {
+  const mark = state.sheetCourse && absenceOf(state.sheetCourse);
+  if (!mark) return;
+  els.absReason.value = "";
+  updateAbsences((list) => list.filter((r) => r.id !== mark.id));
+  announce("Marquage effacé");
+  els.absGroup.querySelector("input")?.focus();
+});
+
+/** Cours reconstitué depuis le relevé, quand l'agenda ne le contient plus. */
+function courseFromRecord(r) {
+  const cal = state.settings.calendars.find((c) => c.id === r.calendarId)
+    ?? { id: r.calendarId, name: "Agenda supprimé", color: CAL_COLORS[0][0], url: "" };
+  const s = wall(r.start);
+  return { key: r.id, session: r.id, cal, subject: r.subject, courseType: r.courseType, location: r.location, details: [],
+    s, e: wall(r.end), sessionStart: s, anchor: new Date(r.start), part: 0, corrected: false, allDay: false };
+}
+
+function renderAbsences() {
+  const t = totals(state.absences);
+  els.absCount.textContent = t.count ? plural(t.count, "absence") : "Aucune absence";
+  const subjects = bySubject(state.absences, subjectKey);
+  const max = subjects[0]?.total || 1;
+  els.absSummary.innerHTML = `
+    <dl class="abs-totals">
+      <div class="card"><dt>Total manqué</dt><dd>${t.total ? fmtDuration(t.total) : "0 h"}</dd></div>
+      <div class="card unjustified"><dt>Non justifié</dt><dd>${t.unjustified ? fmtDuration(t.unjustified) : "0 h"}</dd></div>
+      <div class="card justified"><dt>Justifié</dt><dd>${t.justified ? fmtDuration(t.justified) : "0 h"}</dd></div>
+    </dl>
+    ${subjects.length ? `<section class="group" aria-label="Par matière"><h2>Par matière</h2><ul class="card list">${subjects.map((g) => `
+      <li class="abs-subject">
+        <span class="abs-name">${esc(g.subject)}</span><strong>${fmtDuration(g.total)}</strong>
+        <span class="abs-bar" aria-hidden="true"><i class="unjustified" style="width:${(g.unjustified / max * 100).toFixed(1)}%"></i><i class="justified" style="width:${(g.justified / max * 100).toFixed(1)}%"></i></span>
+        <small>${plural(g.count, "absence")}${g.unjustified ? ` · ${fmtDuration(g.unjustified)} non justifiées` : " · tout est justifié"}</small>
+      </li>`).join("")}</ul></section>` : ""}`;
+
+  // Matières proposées : toutes celles qui ont un relevé.
+  const names = new Map(state.absences.map((r) => [subjectKey(r.subject), r.subject]));
+  const chosen = names.has(els.absSubject.value) ? els.absSubject.value : "";
+  els.absSubject.innerHTML = `<option value="">Toutes les matières</option>` + [...names]
+    .sort((a, b) => a[1].localeCompare(b[1], "fr")).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("");
+  els.absSubject.value = chosen;
+
+  const days = Number(els.absPeriod.value);
+  const since = days ? toInstant(addDays(startOfDay(nowWall()), -days)) : null;
+  const list = filterRecords(state.absences, { filter: els.absFilter.value, subject: chosen, since }, subjectKey);
+  if (!list.length) {
+    els.absHistory.innerHTML = `<div class="empty-state">${ICON_ABSENT}<strong>${state.absences.length ? "Rien pour ces filtres" : "Aucun relevé"}</strong>
+      <span>${state.absences.length ? "Change le statut, la matière ou la période." : "Touche un cours commencé ou passé pour indiquer si tu étais présent ou absent."}</span></div>`;
+    return;
+  }
+  const sum = list.filter(isAbsence).reduce((n, r) => n + durationMs(r), 0);
+  els.absHistory.innerHTML = `<p class="search-count">${`${list.length} cours`}${sum ? ` · ${fmtDuration(sum)} manquées` : ""}</p>
+    <ul class="card list">${list.map((r) => {
+      const s = wall(r.start), e = wall(r.end);
+      return `<li><button type="button" class="abs-item" data-abs="${esc(r.id)}">
+        <span class="row-text"><span>${esc(r.subject)}</span>
+          <small>${esc(`${fmtDay.format(s)} · ${fmtTime.format(s)} – ${fmtTime.format(e)}${r.reason ? ` · ${r.reason}` : ""}`)}</small></span>
+        <span class="abs-chip ${esc(r.status)}">${STATUS[r.status]}</span></button></li>`;
+    }).join("")}</ul>`;
+}
+
+for (const el of [els.absFilter, els.absSubject, els.absPeriod]) el.addEventListener("change", renderAbsences);
+els.absHistory.addEventListener("click", (e) => {
+  const id = e.target.closest("[data-abs]")?.dataset.abs;
+  const r = state.absences.find((x) => x.id === id);
+  if (r) openCourse(state.byKey.get(id) ?? courseFromRecord(r));
+});
+els.absBtn.addEventListener("click", () => switchTab("absences"));
+
+// ---------------------------------------------------------------------------
 // Onglets
 // ---------------------------------------------------------------------------
 
 const TABS = {
   schedule: [els.viewSchedule, els.dayTitle],
   homework: [els.viewHomework, els.hwTitle],
+  absences: [els.viewAbsences, els.absTitle],
   campus: [els.viewCampus, els.campusTitle],
   settings: [els.viewSettings, els.settingsTitle],
 };
@@ -880,6 +1005,7 @@ function switchTab(tab) {
   for (const [name, [view]] of Object.entries(TABS)) view.hidden = name !== tab;
   if (tab === "settings") renderSettings();
   if (tab === "campus") renderCampus();
+  if (tab === "absences") renderAbsences();
   for (const t of document.querySelectorAll(".tab")) {
     if (t.dataset.tab === tab) t.setAttribute("aria-current", "page");
     else t.removeAttribute("aria-current");
@@ -889,6 +1015,26 @@ function switchTab(tab) {
 }
 
 for (const t of document.querySelectorAll(".tab")) t.addEventListener("click", () => switchTab(t.dataset.tab));
+
+// Barre du bas (mobile) : 4 onglets au plus, dont 2 au choix. La barre latérale montre tout.
+const MAX_OPTIONAL_TABS = 2;
+const mobileTabBoxes = [...document.querySelectorAll("[data-mobile-tab]")];
+
+function renderTabbar() {
+  const chosen = state.settings.mobileTabs ?? [];
+  for (const box of mobileTabBoxes) {
+    const on = chosen.includes(box.dataset.mobileTab);
+    box.checked = on;
+    box.disabled = !on && chosen.length >= MAX_OPTIONAL_TABS;
+    document.querySelector(`.tab[data-tab="${box.dataset.mobileTab}"]`).classList.toggle("off-mobile", !on);
+  }
+}
+for (const box of mobileTabBoxes) {
+  box.addEventListener("change", () => changeSettings((s) => {
+    s.mobileTabs = mobileTabBoxes.filter((b) => b.checked).map((b) => b.dataset.mobileTab).slice(0, MAX_OPTIONAL_TABS);
+  }));
+}
+for (const btn of document.querySelectorAll("[data-open-tab]")) btn.addEventListener("click", () => switchTab(btn.dataset.openTab));
 
 // ---------------------------------------------------------------------------
 // Campus (src/campus.json, livré avec l'application)
@@ -1348,7 +1494,7 @@ function confirmDialog(title, text, okLabel) {
 els.resetBtn.addEventListener("click", async () => {
   const ok = await confirmDialog(
     "Réinitialiser mes données ?",
-    "Tes agendas, le cache de l'emploi du temps, tes devoirs et tes réglages seront supprimés de cet appareil. Cette action est définitive.",
+    "Tes agendas, le cache de l'emploi du temps, tes devoirs, tes absences et tes réglages seront supprimés de cet appareil. Cette action est définitive.",
     "Tout effacer",
   );
   if (!ok) return;
@@ -1604,6 +1750,7 @@ async function boot() {
   try { state.cache = (await invoke("load_cached_schedule")) ?? { calendars: {} }; } catch {}
   state.cache.calendars ??= {};
   try { state.homework = (await invoke("load_homework")) ?? []; } catch {}
+  try { state.absences = (await invoke("load_absences")) ?? []; } catch {}
   rebuild();
   showApp();
   hideSplash();

@@ -4,6 +4,7 @@
 //! - `load_settings()` / `save_settings(settings)`
 //! - `load_cached_schedule()` / `sync_calendar(id, url)` (événement `sync-progress`)
 //! - `load_homework()` / `save_homework(items)`
+//! - `load_absences()` / `save_absences(items)`
 //! - `export_ics(content)`, `open_link(url)`, `reset_data()`
 //!
 //! Règle d'or : le cache d'un agenda n'est écrit qu'après un téléchargement ET un parsing
@@ -31,6 +32,10 @@ use tauri_plugin_opener::OpenerExt;
 const SETTINGS_FILE: &str = "settings.json";
 const CACHE_FILE: &str = "schedule_cache.json";
 const HOMEWORK_FILE: &str = "homework.json";
+const ABSENCES_FILE: &str = "absences.json";
+/// Onglets déplaçables de la barre du bas (mobile) : 2 au plus, entre Emploi du temps et Réglages.
+const OPTIONAL_TABS: [&str; 3] = ["homework", "absences", "campus"];
+const MAX_OPTIONAL_TABS: usize = 2;
 /// Identifiant de l'agenda créé à l'onboarding (et lors de la migration v0.0.x).
 const MAIN_ID: &str = "main";
 const DEFAULT_COLOR: &str = "#0A84FF";
@@ -79,6 +84,7 @@ pub struct Settings {
     pub fix_times: bool,
     /// « local » (appareil) ou « reunion » (UTC+4).
     pub timezone: String,
+    pub mobile_tabs: Vec<String>,
     /// `None` = suivre le réglage du système.
     pub animations: Option<bool>,
     /// Lien unique des versions 0.0.x, converti en agenda par `migrate`.
@@ -100,6 +106,7 @@ impl Default for Settings {
             low_data: false,
             fix_times: false,
             timezone: "local".into(),
+            mobile_tabs: vec!["homework".into(), "campus".into()],
             animations: None,
             ics_url: None,
         }
@@ -131,6 +138,12 @@ impl Settings {
         if self.timezone != "reunion" {
             self.timezone = "local".into();
         }
+        self.mobile_tabs = OPTIONAL_TABS
+            .iter()
+            .filter(|t| self.mobile_tabs.iter().any(|x| x == *t))
+            .take(MAX_OPTIONAL_TABS)
+            .map(|t| t.to_string())
+            .collect();
         for cal in &mut self.calendars {
             if cal.id.trim().is_empty() {
                 return Err("Agenda sans identifiant.".into());
@@ -196,6 +209,34 @@ pub struct Homework {
     /// Autres champs de l'interface, conservés tels quels.
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AbsenceStatus {
+    Present,
+    Unjustified,
+    Justified,
+}
+
+/// Présence ou absence à un cours, avec une copie du cours : l'agenda de
+/// l'université peut retirer les cours passés.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Absence {
+    pub id: String,
+    pub calendar_id: String,
+    pub subject: String,
+    #[serde(default)]
+    pub course_type: Option<String>,
+    #[serde(default)]
+    pub location: Option<String>,
+    pub start: DateTime<FixedOffset>,
+    pub end: DateTime<FixedOffset>,
+    pub status: AbsenceStatus,
+    #[serde(default)]
+    pub reason: String,
+    pub updated_at: DateTime<FixedOffset>,
 }
 
 #[derive(Clone, Serialize)]
@@ -417,6 +458,18 @@ fn save_homework(app: AppHandle, items: Vec<Homework>) -> Result<(), String> {
     write_json(&app, HOMEWORK_FILE, &items)
 }
 
+#[tauri::command]
+fn load_absences(app: AppHandle) -> Vec<Absence> {
+    let _guard = lock_store();
+    read_json(&app, ABSENCES_FILE).unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_absences(app: AppHandle, items: Vec<Absence>) -> Result<(), String> {
+    let _guard = lock_store();
+    write_json(&app, ABSENCES_FILE, &items)
+}
+
 /// Ouvre « Enregistrer sous ». Retourne `false` si l'utilisateur annule.
 #[tauri::command]
 async fn export_ics(app: AppHandle, content: String) -> Result<bool, String> {
@@ -452,7 +505,7 @@ fn open_link(app: AppHandle, url: String) -> Result<(), String> {
 #[tauri::command]
 fn reset_data(app: AppHandle) -> Result<(), String> {
     let _guard = lock_store();
-    for name in [SETTINGS_FILE, CACHE_FILE, HOMEWORK_FILE] {
+    for name in [SETTINGS_FILE, CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE] {
         let path = data_file(&app, name)?;
         for file in [path.with_extension("json.corrompu"), path.with_extension("json.tmp"), path] {
             match fs::remove_file(&file) {
@@ -480,6 +533,8 @@ pub fn run() {
             sync_calendar,
             load_homework,
             save_homework,
+            load_absences,
+            save_absences,
             export_ics,
             open_link,
             reset_data
@@ -540,6 +595,24 @@ mod tests {
         let h: Homework = serde_json::from_str(raw).unwrap();
         let back = serde_json::to_value(&h).unwrap();
         assert_eq!(back, serde_json::from_str::<serde_json::Value>(raw).unwrap());
+    }
+
+    #[test]
+    fn absence_round_trips() {
+        let raw = r#"[{"id":"main|u|s","calendarId":"main","subject":"R1.01","courseType":null,"location":"A","start":"2026-12-18T04:00:00.000Z","end":"2026-12-18T06:00:00.000Z","status":"justified","reason":"Médecin","updatedAt":"2026-12-18T10:00:00.000Z"}]"#;
+        let items: Vec<Absence> = serde_json::from_str(raw).unwrap();
+        assert_eq!(items[0].status, AbsenceStatus::Justified);
+        let again: Vec<Absence> = serde_json::from_slice(&serde_json::to_vec(&items).unwrap()).unwrap();
+        assert_eq!(items, again);
+        assert!(serde_json::from_str::<Vec<Absence>>(&raw.replace("justified", "autre")).is_err());
+    }
+
+    #[test]
+    fn limits_mobile_tabs() {
+        let tabs = |raw: &str| serde_json::from_str::<Settings>(raw).unwrap().sanitize().unwrap().mobile_tabs;
+        assert_eq!(tabs("{}"), ["homework", "campus"]);
+        assert_eq!(tabs(r#"{"mobileTabs":["campus","absences","homework","x"]}"#), ["homework", "absences"]);
+        assert!(tabs(r#"{"mobileTabs":[]}"#).is_empty());
     }
 
     #[test]
