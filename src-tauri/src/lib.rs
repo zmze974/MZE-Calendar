@@ -5,7 +5,7 @@
 //! - `load_cached_schedule()` / `sync_calendar(id, url)` (événement `sync-progress`)
 //! - `load_homework()` / `save_homework(items)`
 //! - `load_absences()` / `save_absences(items)`
-//! - `export_ics(content)`, `open_link(url)`, `reset_data()`
+//! - `export_ics(content)`, `export_backup(content)`, `open_link(url)`, `reset_data()`
 //!
 //! Règle d'or : le cache d'un agenda n'est écrit qu'après un téléchargement ET un parsing
 //! réussis. Une erreur réseau ne touche jamais au cache existant.
@@ -470,14 +470,24 @@ fn save_absences(app: AppHandle, items: Vec<Absence>) -> Result<(), String> {
     write_json(&app, ABSENCES_FILE, &items)
 }
 
-/// Ouvre « Enregistrer sous ». Retourne `false` si l'utilisateur annule.
 #[tauri::command]
 async fn export_ics(app: AppHandle, content: String) -> Result<bool, String> {
+    save_as(&app, "mze-calendar.ics", "Calendrier", "ics", &content)
+}
+
+#[tauri::command]
+async fn export_backup(app: AppHandle, content: String) -> Result<bool, String> {
+    let name = format!("mze-calendar-{}.json", Local::now().format("%Y-%m-%d"));
+    save_as(&app, &name, "Sauvegarde", "json", &content)
+}
+
+/// Ouvre « Enregistrer sous ». Retourne `false` si l'utilisateur annule.
+fn save_as(app: &AppHandle, name: &str, kind: &str, extension: &str, content: &str) -> Result<bool, String> {
     let Some(path) = app
         .dialog()
         .file()
-        .set_file_name("mze-calendar.ics")
-        .add_filter("Calendrier", &["ics"])
+        .set_file_name(name)
+        .add_filter(kind, &[extension])
         .blocking_save_file()
     else {
         return Ok(false);
@@ -521,7 +531,17 @@ fn reset_data(app: AppHandle) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Doit être le premier module : il transmet le lien à la fenêtre déjà ouverte.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+    }));
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -536,6 +556,7 @@ pub fn run() {
             load_absences,
             save_absences,
             export_ics,
+            export_backup,
             open_link,
             reset_data
         ])

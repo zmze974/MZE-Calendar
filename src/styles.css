@@ -541,6 +541,30 @@ label.row { cursor: pointer; }
 .hw-item.done .hw-text { text-decoration: line-through; color: var(--muted); }
 .hw-item.done .hw-subject { opacity: .7; }
 
+.hw-tools { display: grid; gap: 10px; padding: 20px calc(16px + var(--safe-right)) 0 calc(16px + var(--safe-left)); }
+.hw-tools .share-row { margin: 0; }
+.btn-secondary:disabled { opacity: .5; cursor: default; }
+.quick-card { display: grid; gap: 10px; padding: 16px; }
+.quick-card > label { font-weight: 600; font-size: 15px; }
+.quick-card input, .quick-card select {
+  width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--card-solid); color: var(--text); font: inherit; font-size: 16px; text-overflow: ellipsis;
+}
+.quick-preview { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: end; }
+.quick-field { display: grid; gap: 4px; min-width: 0; font-size: 13px; color: var(--muted); }
+.quick-text, .quick-preview .btn-primary { grid-column: 1 / -1; }
+.quick-text { display: grid; gap: 2px; overflow-wrap: anywhere; }
+
+.qr { width: min(280px, 100%); margin: 0 auto; border-radius: 16px; overflow: hidden; background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; stroke: none; }
+.qr-hint { text-align: center; margin: 10px 6px 14px; }
+#shareCode, #receiveCode { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 16px; overflow-wrap: anywhere; }
+.receive-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.receive-item { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 6px 0; font-weight: 400 !important; }
+.receive-item input { flex: none; width: 22px; height: 22px; accent-color: var(--accent-fill); }
+.backup-prefs { margin: 12px 0; }
+
 /* ---------- Barre d'onglets ---------- */
 
 .tabbar {
@@ -888,6 +912,8 @@ label.row { cursor: pointer; }
   .view-toggle span { min-height: 38px; padding: 6px 14px; font-size: 14px; }
 
   /* Contenus : largeur confortable */
+  .hw-tools { padding: 24px max(var(--page-pad), calc((100% - 1100px) / 2)) 0; }
+  .quick-preview { grid-template-columns: 2fr 1fr; }
   .page, .hw-view, .search-panel, .day-view { padding: 24px var(--page-pad) 32px; }
   .search-panel { max-width: calc(1100px + 2 * var(--page-pad)); }
   /* Devoirs, Campus, Réglages : contenu et en-tête centrés ensemble, 1100 px au plus */

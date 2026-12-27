@@ -104,6 +104,8 @@ export async function mockInvoke(cmd, args = {}) {
     }
     case "open_link": window.open(args.url, "_blank", "noopener"); return null;
     case "export_ics": window.__lastExport = args.content; return true;
+    case "export_backup": window.__lastBackup = args.content; return true;
+    case "plugin:deep-link|get_current": return window.__mockLinks ?? null;
     case "load_homework": return read(KEYS.homework, []);
     case "save_homework": write(KEYS.homework, args.items); return null;
     case "load_absences": return read(KEYS.absences, []);

@@ -14,6 +14,10 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `.gitignore` couvre les fichiers `.env`, `.ics`, clés de signature et binaires ; lien ADE retiré des tests.
 
 ### Ajouté
+- Devoirs : barre d'ajout rapide (« R315 vendredi TP Wireshark ») qui reconnaît la matière et la date, avec aperçu modifiable.
+- Partage de devoirs par QR code dessiné dans l'application, code texte ou lien `mzecal://`, avec aperçu et détection des doublons à la réception. Aucune permission caméra.
+- Sauvegarde et import `.json` (agendas, devoirs, absences, réglages) par fusion, y compris depuis l'écran d'accueil.
+- Compilation automatique du `.msi` et du `.exe` par GitHub Actions à chaque envoi.
 - Suivi des absences, 100 % local : marquage d'un cours commencé ou passé (présent, absent non justifié, absent justifié avec motif), vue « Absences » avec cumul d'heures, détail par matière, historique et filtres.
 - Mobile : barre du bas personnalisable (4 onglets au plus) et bouton d'accès permanent aux absences. PC : onglet dans la barre latérale.
 - Réglages → Affichage : « Corriger les horaires » applique les plages écrites dans la description (« 10h à 11h50 et 13h20 à 14h15 »), découpe la séance et fait apparaître la pause. Désactivé par défaut ; en cas de doute, l'horaire de l'agenda est conservé.

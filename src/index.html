@@ -38,6 +38,7 @@
         </button>
         <p id="onboardingError" class="error" role="alert"></p>
         <button id="onboardingSubmit" class="btn-primary" type="submit">Continuer</button>
+        <button class="text-btn small" type="button" data-backup-import>J'ai une sauvegarde (.json)</button>
       </form>
     </div>
   </main>
@@ -143,6 +144,23 @@
           </button>
         </div>
       </header>
+      <div class="hw-tools">
+        <form id="quickForm" class="card quick-card" novalidate>
+          <label for="quickInput">Ajout rapide</label>
+          <input id="quickInput" type="text" maxlength="500" autocomplete="off" enterkeyhint="done" placeholder="R315 vendredi TP Wireshark" aria-describedby="quickHint">
+          <p id="quickHint" class="hint">Écris ou dicte avec le micro de ton clavier : matière, date, puis ce qu'il y a à faire.</p>
+          <div id="quickPreview" class="quick-preview" hidden>
+            <label class="quick-field"><span>Matière</span><select id="quickSubject"></select></label>
+            <label class="quick-field"><span>Pour le</span><input id="quickDay" type="date"></label>
+            <p class="quick-text"><strong id="quickText"></strong><span id="quickWhen" class="hint"></span></p>
+            <button class="btn-primary" type="submit">Ajouter le devoir</button>
+          </div>
+        </form>
+        <div class="share-row">
+          <button id="hwShareAll" class="btn-secondary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 8l5-5 5 5M5 14v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"></path></svg> Partager</button>
+          <button id="hwImportBtn" class="btn-secondary" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"></path></svg> Recevoir</button>
+        </div>
+      </div>
       <div id="hwView" class="hw-view"></div>
     </main>
 
@@ -295,6 +313,18 @@
           </section>
         </div>
 
+        <section class="group" aria-labelledby="backupTitle">
+          <h2 id="backupTitle">Sauvegarde</h2>
+          <div class="card privacy">
+            <p>Garde une copie de tes agendas, devoirs, absences et réglages, ou transfère-les sur un autre appareil. L'import complète tes données sans rien supprimer.</p>
+            <p>Le fichier contient tes liens d'agenda : ne le partage pas.</p>
+            <div class="share-row">
+              <button id="backupExport" class="btn-secondary" type="button">Exporter mes données (.json)</button>
+              <button class="btn-secondary" type="button" data-backup-import>Importer mes données (.json)</button>
+            </div>
+          </div>
+        </section>
+
         <section class="group" aria-labelledby="privacyTitle">
           <h2 id="privacyTitle">Confidentialité &amp; RGPD</h2>
           <div class="card privacy">
@@ -328,6 +358,60 @@
       <button id="calSave" class="btn-primary" type="submit">Ajouter</button>
       <button id="calDelete" class="btn-danger" type="button" hidden="">Supprimer cet agenda</button>
     </form>
+  </dialog>
+
+  <!-- ============ Partager des devoirs ============ -->
+  <dialog id="shareSheet" class="sheet" aria-labelledby="shareTitle" closedby="any">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h1 id="shareTitle">Partager</h1>
+      <form method="dialog"><button class="text-btn" value="close">OK</button></form>
+    </header>
+    <p id="shareInfo" class="help-intro"></p>
+    <div id="shareQr" class="qr"></div>
+    <p id="shareQrHint" class="hint qr-hint"></p>
+    <div class="card form-card">
+      <label for="shareCode">Code texte</label>
+      <textarea id="shareCode" rows="3" readonly spellcheck="false"></textarea>
+      <div class="share-row">
+        <button id="shareCopy" class="btn-secondary" type="button">Copier le code</button>
+        <button id="shareSend" class="btn-secondary" type="button" hidden>Envoyer</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ============ Recevoir des devoirs ============ -->
+  <dialog id="receiveSheet" class="sheet" aria-labelledby="receiveTitle" closedby="any">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h1 id="receiveTitle">Recevoir des devoirs</h1>
+      <form method="dialog"><button class="text-btn" value="close">Annuler</button></form>
+    </header>
+    <p class="help-intro">Scanne le QR code avec l'appareil photo de ton téléphone, ou colle le code reçu ici.</p>
+    <form id="receiveForm" class="card form-card" novalidate>
+      <label for="receiveCode">Code ou lien</label>
+      <textarea id="receiveCode" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="receiveError"></textarea>
+      <p id="receiveError" class="error" role="alert"></p>
+      <ul id="receiveList" class="receive-list" aria-label="Devoirs reçus"></ul>
+      <button id="receiveAdd" class="btn-primary" type="submit" disabled>Ajouter</button>
+    </form>
+  </dialog>
+
+  <!-- ============ Importer une sauvegarde ============ -->
+  <input id="backupFile" type="file" accept=".json,application/json" hidden>
+  <dialog id="backupSheet" class="sheet" aria-labelledby="backupSheetTitle" closedby="any">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h1 id="backupSheetTitle">Importer mes données</h1>
+      <form method="dialog"><button class="text-btn" value="close">Annuler</button></form>
+    </header>
+    <p id="backupInfo" class="help-intro"></p>
+    <ul id="backupStats" class="card list"></ul>
+    <label class="card row backup-prefs">
+      <span class="row-text"><span>Reprendre aussi les réglages</span><small>Thème, fuseau, affichage et barre du bas</small></span>
+      <input id="backupPrefs" class="switch" type="checkbox" role="switch">
+    </label>
+    <button id="backupConfirm" class="btn-primary" type="button">Importer</button>
   </dialog>
 
   <!-- ============ Détail d'un cours ============ -->

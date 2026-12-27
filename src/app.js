@@ -2,6 +2,9 @@
 import { mockInvoke, mockListen } from "./mock.js";
 import { buildIcs } from "./ics-export.js";
 import { STATUS, bySubject, durationMs, filterRecords, findRecord, isAbsence, setRecord, totals } from "./absences.js";
+import { isoDay, parseDay, parseQuick } from "./quick-add.js";
+import { LINK_PREFIX, MAX_BACKUP_BYTES, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, makeBackup, mergeBackup, readBackup } from "./transfer.js";
+import qrcode from "./vendor/qrcode.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
 // Hors Tauri (navigateur classique), mock.js fournit des données factices.
@@ -45,6 +48,10 @@ const els = Object.fromEntries([
   "hwView", "hwCount", "hwTitle", "hwBadge",
   "absBtn", "absTitle", "absCount", "absSummary", "absHistory", "absFilter", "absSubject", "absPeriod",
   "absGroup", "absReasonRow", "absReason", "absClear",
+  "quickForm", "quickInput", "quickPreview", "quickSubject", "quickDay", "quickText", "quickWhen", "hwShareAll", "hwImportBtn",
+  "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
+  "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
+  "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -315,6 +322,7 @@ const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
 const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 const ICON_EMPTY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/></svg>';
+const ICON_SHARE = els.hwShareAll.querySelector("svg").outerHTML;
 const ICON_ABSENT = els.absBtn.innerHTML;
 const ICON_HW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></svg>';
@@ -713,22 +721,36 @@ async function shareOrCopy(c, { preferShare = true } = {}) {
 // Fiche d'un cours + ajout de devoir
 // ---------------------------------------------------------------------------
 
-/** Le devoir porte sur le prochain cours de la matière après `after`. */
+/** Échéance sans cours correspondant : la date seule, sous forme de « journée entière ». */
+function dayOnly(h, day) {
+  const cal = state.settings.calendars.find((c) => c.id === h.calendarId) ?? { id: null, name: "", color: subjectColor(h.subject) };
+  return { subject: h.subject, cal, s: day, e: day, allDay: true, key: null, session: null, location: null };
+}
+
+/** « ven. 8 janv. » pour une date seule, « ven. 8 janv. à 10:15 » pour un cours. */
+const fmtDue = (due) => (due.allDay ? fmtWhen(due.s).replace(/ à \d.*$/, "") : fmtWhen(due.s));
+
+/**
+ * Cours auquel se rattache un devoir : celui de la matière le jour `dueDate` s'il est
+ * fixé (sinon la date seule), ou le prochain cours de la matière après `after`.
+ */
 function dueCourse(h) {
-  const memoKey = `${h.calendarId}|${h.subject}|${h.after}`;
+  const memoKey = `${h.calendarId}|${h.subject}|${h.dueDate ?? h.after}`;
   if (dueMemo.has(memoKey)) return dueMemo.get(memoKey);
   const key = subjectKey(h.subject);
-  const after = new Date(h.after);
+  const day = parseDay(h.dueDate);
+  const after = day ? null : new Date(h.after);
   const cal = state.settings.calendars.find((c) => c.id === h.calendarId);
   const sources = cal ? [cal] : state.settings.calendars;
   let best = null;
   for (const src of sources) {
     for (const c of coursesOf(src)) {
       // Une séance découpée compte pour un seul cours : son premier créneau.
-      if (c.part || c.anchor <= after || (best && c.anchor >= best.anchor) || subjectKey(c.subject) !== key) continue;
+      if (c.part || (day ? !sameDay(c.s, day) : c.anchor <= after) || (best && c.anchor >= best.anchor) || subjectKey(c.subject) !== key) continue;
       best = c;
     }
   }
+  if (!best && day) best = dayOnly(h, day);
   dueMemo.set(memoKey, best);
   return best;
 }
@@ -817,8 +839,9 @@ function homeworkItem({ h, due }, now) {
   let when = "Prochain cours introuvable dans l'emploi du temps";
   let cls = "";
   if (due) {
-    when = `Pour ${fmtWhen(due.s)}`;
-    if (!h.done && due.s < now) { when = `Cours passé (${fmtDay.format(due.s)})`; cls = " late"; }
+    when = `Pour ${fmtDue(due)}`;
+    const limit = due.allDay ? addDays(startOfDay(due.s), 1) : due.s;
+    if (!h.done && limit <= now) { when = `${due.session ? "Cours passé" : "Date passée"} (${fmtDay.format(due.s)})`; cls = " late"; }
     else if (!h.done && due.s - now < DAY_MS) cls = " soon";
   }
   return `<li class="hw-item${h.done ? " done" : ""}" style="--c:${color}">
@@ -829,6 +852,7 @@ function homeworkItem({ h, due }, now) {
       <p class="hw-text">${esc(h.text)}</p>
       <p class="hw-due${cls}">${esc(when)}</p>
     </div>
+    <button type="button" class="icon-btn small" data-share="${esc(h.id)}" aria-label="${esc(`Partager le devoir : ${h.text}`)}">${ICON_SHARE}</button>
     <button type="button" class="icon-btn small danger" data-del="${esc(h.id)}" aria-label="${esc(`Supprimer le devoir : ${h.text}`)}">${ICON_TRASH}</button>
   </li>`;
 }
@@ -842,11 +866,12 @@ function renderHomework() {
   els.hwBadge.hidden = !todo.length;
   els.hwBadge.textContent = todo.length > 99 ? "99+" : String(todo.length);
   els.hwBadge.setAttribute("aria-label", plural(todo.length, "devoir") + " à faire");
+  els.hwShareAll.disabled = !todo.length;
   els.hwCount.textContent = todo.length ? `${todo.length} à faire` : "Tout est fait";
 
   if (!items.length) {
     els.hwView.innerHTML = `<div class="empty-state">${ICON_HW}<strong>Aucun devoir</strong>
-      <span>Touche un cours dans l'emploi du temps pour ajouter un devoir. Sa date sera celle du prochain cours de la matière.</span></div>`;
+      <span>Utilise l'ajout rapide, ou touche un cours dans l'emploi du temps : la date sera celle du prochain cours de la matière.</span></div>`;
     return;
   }
   const section = (title, list) => list.length
@@ -868,12 +893,266 @@ els.hwView.addEventListener("change", (e) => {
 });
 
 els.hwView.addEventListener("click", (e) => {
+  const share = e.target.closest("[data-share]")?.dataset.share;
+  if (share) { shareHomework(state.homework.filter((h) => h.id === share)); return; }
   const btn = e.target.closest("[data-del]");
   if (!btn) return;
   const id = btn.dataset.del;
   updateHomework((list) => list.filter((h) => h.id !== id));
   toast("Devoir supprimé");
   els.hwTitle.focus();
+});
+
+// ---------- Ajout rapide ----------
+
+/** Matières connues, celles dont un cours approche en premier. */
+function knownSubjects() {
+  const now = nowWall();
+  const map = new Map();
+  for (const c of state.courses) {
+    const key = subjectKey(c.subject);
+    const wait = c.e >= now ? c.s - now : Number.MAX_SAFE_INTEGER;
+    if (!map.has(key) || wait < map.get(key).wait) map.set(key, { key, subject: c.subject, calendarId: c.cal.id, wait });
+  }
+  return [...map.values()].sort((a, b) => a.wait - b.wait);
+}
+
+const NO_SUBJECT = "Autre";
+const quick = { subjects: [], text: "", subjectEdited: false, dayEdited: false };
+
+function makeHomework({ subject, calendarId = null, text, day = null }) {
+  const stamp = new Date().toISOString();
+  const item = { id: uid(), subject, text, done: false, calendarId, after: stamp, createdAt: stamp, updatedAt: stamp };
+  if (day) {
+    item.dueDate = day;
+    item.after = new Date(toInstant(parseDay(day)).getTime() - 1).toISOString();
+  }
+  return item;
+}
+
+/** Devoir décrit par l'aperçu, ou null s'il manque le titre. */
+function quickDraft() {
+  if (!quick.text) return null;
+  const chosen = quick.subjects.find((s) => s.key === els.quickSubject.value);
+  return makeHomework({ subject: chosen?.subject ?? NO_SUBJECT, calendarId: chosen?.calendarId, text: quick.text,
+    day: parseDay(els.quickDay.value) ? els.quickDay.value : null });
+}
+
+function renderQuickWhen() {
+  const draft = quickDraft();
+  const due = draft && dueCourse(draft);
+  els.quickText.textContent = quick.text || "Ajoute ce qu'il y a à faire";
+  els.quickWhen.textContent = !draft ? "" : due ? `Pour ${fmtDue(due)}${draft.dueDate ? "" : " (prochain cours)"}` : "Sans date";
+  els.quickForm.querySelector(".btn-primary").disabled = !draft;
+}
+
+els.quickInput.addEventListener("input", () => {
+  const value = els.quickInput.value;
+  els.quickPreview.hidden = !value.trim();
+  if (!value.trim()) { quick.subjectEdited = quick.dayEdited = false; return; }
+  if (!quick.subjects.length || els.quickSubject.dataset.stale) {
+    quick.subjects = knownSubjects();
+    delete els.quickSubject.dataset.stale;
+    const current = els.quickSubject.value;
+    els.quickSubject.replaceChildren(new Option(NO_SUBJECT, ""), ...quick.subjects.map((s) => new Option(s.subject, s.key)));
+    els.quickSubject.value = current;
+  }
+  const { match, day, text } = parseQuick(value, { today: startOfDay(nowWall()), subjects: quick.subjects });
+  quick.text = text;
+  // Un choix fait à la main n'est plus remplacé pendant la frappe.
+  if (!quick.subjectEdited) els.quickSubject.value = match?.key ?? "";
+  if (!quick.dayEdited) els.quickDay.value = day ?? "";
+  renderQuickWhen();
+});
+els.quickInput.addEventListener("focus", () => { els.quickSubject.dataset.stale = "1"; });
+els.quickSubject.addEventListener("change", () => { quick.subjectEdited = true; renderQuickWhen(); });
+els.quickDay.addEventListener("change", () => { quick.dayEdited = true; renderQuickWhen(); });
+els.quickForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const draft = quickDraft();
+  if (!draft) { els.quickInput.focus(); return; }
+  updateHomework((list) => [...list, draft]);
+  const due = dueCourse(draft);
+  els.quickInput.value = "";
+  els.quickInput.dispatchEvent(new Event("input"));
+  els.quickInput.focus();
+  toast(due ? `Devoir ajouté pour ${fmtDue(due)}` : "Devoir ajouté sans date");
+});
+
+// ---------- Partage : QR code, code texte, lien mzecal:// ----------
+
+const homeworkDay = (h) => { const due = dueCourse(h); return due ? isoDay(due.s) : null; };
+/** Deux devoirs identiques ont la même matière, le même texte et la même date. */
+const homeworkKey = (h) => `${subjectKey(h.subject)}|${norm(h.text).replace(/\s+/g, " ").trim()}|${homeworkDay(h) ?? ""}`;
+
+/** QR code dessiné ici, sans service externe. Toujours noir sur blanc pour rester lisible. */
+function drawQr(text) {
+  const qr = qrcode(0, text.length < 500 ? "M" : "L");
+  qr.addData(text);
+  qr.make();
+  const n = qr.getModuleCount(), quiet = 4, size = n + 2 * quiet;
+  let d = "";
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += `M${x + quiet} ${y + quiet}h1v1h-1z`;
+  const make = (tag, attrs) => {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  const svg = make("svg", { viewBox: `0 0 ${size} ${size}`, role: "img", "aria-label": "QR code des devoirs", "shape-rendering": "crispEdges" });
+  svg.append(make("rect", { width: size, height: size, fill: "#fff" }), make("path", { d, fill: "#000" }));
+  return svg;
+}
+
+function shareHomework(list) {
+  const items = list.slice(0, MAX_SHARED).map((h) => ({ subject: h.subject, text: h.text, day: homeworkDay(h) }));
+  if (!items.length) return;
+  const code = encodeHomework(items);
+  const link = LINK_PREFIX + code;
+  const fits = link.length <= MAX_QR_CHARS;
+  els.shareInfo.textContent = `${plural(items.length, "devoir")}${list.length > items.length ? ` sur ${list.length} (${MAX_SHARED} au plus par partage)` : ""}. Seuls la matière, le texte et la date sont partagés.`;
+  els.shareQr.replaceChildren(...(fits ? [drawQr(link)] : []));
+  els.shareQr.hidden = !fits;
+  els.shareQrHint.textContent = fits
+    ? "À scanner avec l'appareil photo d'un téléphone Android où MZE Calendar est installé. Sinon, envoie le code texte."
+    : "Trop de texte pour un QR code lisible : envoie le code texte, ou partage les devoirs un par un.";
+  els.shareCode.value = code;
+  els.shareSend.hidden = !navigator.share;
+  els.shareSheet.showModal();
+}
+
+els.hwShareAll.addEventListener("click", () => {
+  const due = (h) => dueCourse(h)?.s ?? Infinity;
+  shareHomework(state.homework.filter((h) => !h.done).sort((a, b) => due(a) - due(b)));
+});
+els.shareCode.addEventListener("focus", () => els.shareCode.select());
+els.shareCopy.addEventListener("click", async () => {
+  toast((await copyText(els.shareCode.value)) ? "Code copié" : "Copie impossible sur cet appareil");
+});
+els.shareSend.addEventListener("click", () => {
+  navigator.share({ title: "Devoirs MZE Calendar", text: els.shareCode.value }).catch(() => {});
+});
+
+let received = [];
+
+function renderReceived() {
+  els.receiveError.textContent = "";
+  received = [];
+  if (els.receiveCode.value.trim()) {
+    try {
+      const subjects = knownSubjects();
+      const known = new Set(state.homework.map(homeworkKey));
+      received = decodeHomework(els.receiveCode.value).map((h) => {
+        const mine = subjects.find((s) => s.key === subjectKey(h.subject));
+        const item = makeHomework({ ...h, calendarId: mine?.calendarId });
+        const key = homeworkKey(item);
+        const duplicate = known.has(key);
+        known.add(key);
+        return { item, duplicate, checked: !duplicate };
+      });
+    } catch (err) { els.receiveError.textContent = err.message; }
+  }
+  els.receiveList.innerHTML = received.map(({ item, duplicate, checked }, i) => {
+    const due = dueCourse(item);
+    return `<li><label class="receive-item"><input type="checkbox" data-i="${i}" ${checked ? "checked" : ""} ${duplicate ? "disabled" : ""}>
+      <span class="row-text"><span>${esc(item.text)}</span><small>${esc(`${item.subject} · ${due ? fmtDue(due) : "sans date"}${duplicate ? " · déjà présent" : ""}`)}</small></span></label></li>`;
+  }).join("");
+  renderReceiveCount();
+}
+
+function renderReceiveCount() {
+  const n = received.filter((r) => r.checked).length;
+  els.receiveAdd.disabled = !n;
+  els.receiveAdd.textContent = n ? `Ajouter ${plural(n, "devoir")}` : received.length ? "Rien de nouveau à ajouter" : "Ajouter";
+}
+
+function openReceive(code = "") {
+  for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  els.receiveCode.value = code;
+  renderReceived();
+  els.receiveSheet.showModal();
+}
+
+els.hwImportBtn.addEventListener("click", () => openReceive());
+els.receiveCode.addEventListener("input", renderReceived);
+els.receiveList.addEventListener("change", (e) => {
+  const r = received[Number(e.target.dataset.i)];
+  if (r) { r.checked = e.target.checked; renderReceiveCount(); }
+});
+els.receiveForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const items = received.filter((r) => r.checked).map((r) => r.item);
+  if (!items.length) return;
+  updateHomework((list) => [...list, ...items]);
+  els.receiveSheet.close();
+  toast(`${plural(items.length, "devoir")} ajouté${items.length > 1 ? "s" : ""}`);
+});
+
+/** Lien ouvert par le système : aperçu seulement, jamais d'ajout automatique. */
+function openLinks(urls) {
+  const url = (urls ?? []).find((u) => typeof u === "string" && /^mzecal:\/\/homework\/?\?d=/i.test(u));
+  if (url) openReceive(url);
+}
+
+// ---------- Sauvegarde .json ----------
+
+els.backupExport.addEventListener("click", async () => {
+  try {
+    const { settings, homework, absences } = state;
+    const saved = await invoke("export_backup", { content: makeBackup({ settings, homework, absences }) });
+    if (saved) toast("Sauvegarde enregistrée. Elle contient tes liens d'agenda : garde-la pour toi.");
+  } catch (err) { toast(`Export impossible : ${err}`); }
+});
+
+let backup = null;
+const mergeOptions = () => ({ newId: uid, homeworkKey, preferences: els.backupPrefs.checked });
+
+for (const btn of document.querySelectorAll("[data-backup-import]")) btn.addEventListener("click", () => els.backupFile.click());
+els.backupFile.addEventListener("change", async () => {
+  const file = els.backupFile.files[0];
+  els.backupFile.value = "";
+  if (!file) return;
+  try {
+    if (file.size > MAX_BACKUP_BYTES) throw new Error("Ce fichier est trop gros pour une sauvegarde MZE Calendar.");
+    backup = readBackup(await file.text());
+  } catch (err) { toast(err.message); return; }
+  els.backupPrefs.checked = !state.settings.calendars.length; // app vide : on reprend tout
+  const { stats } = mergeBackup(state, backup, mergeOptions());
+  els.backupInfo.textContent = `${backup.exportedAt ? `Sauvegarde du ${fmtTitle.format(wall(backup.exportedAt))}. ` : ""}Rien n'est supprimé ici ; si un élément existe des deux côtés, le plus récent est gardé.${backup.ignored ? ` ${backup.ignored} élément(s) illisible(s) ignoré(s).` : ""}`;
+  const line = (label, added, updated = 0) => `<li class="row"><span>${label}</span><span class="muted">${added} à ajouter${updated ? `, ${updated} à mettre à jour` : ""}</span></li>`;
+  els.backupStats.innerHTML = line("Agendas", stats.calendars) + line("Devoirs", stats.homework, stats.homeworkUpdated) + line("Absences", stats.absences, stats.absencesUpdated);
+  els.backupSheet.showModal();
+});
+
+els.backupConfirm.addEventListener("click", async () => {
+  if (!backup) return;
+  const wasEmpty = !state.settings.calendars.length;
+  const merged = mergeBackup(state, backup, mergeOptions());
+  const previous = { settings: state.settings, homework: state.homework, absences: state.absences };
+  els.backupConfirm.disabled = true;
+  try {
+    await invoke("save_homework", { items: merged.homework });
+    await invoke("save_absences", { items: merged.absences });
+    state.settings = await invoke("save_settings", { settings: merged.settings });
+  } catch (err) {
+    // Tout ou rien : on remet les fichiers d'avant.
+    await Promise.allSettled([invoke("save_homework", { items: previous.homework }), invoke("save_absences", { items: previous.absences })]);
+    toast(`Import impossible : ${err}`);
+    return;
+  } finally { els.backupConfirm.disabled = false; }
+  state.homework = merged.homework;
+  state.absences = merged.absences;
+  backup = null;
+  els.backupSheet.close();
+  applyTheme(state.settings.theme);
+  applyMotion(state.settings.animations);
+  rebuild();
+  if (state.settings.calendars.length) {
+    showApp();
+    if (wasEmpty) { state.selected = startOfDay(nowWall()); startTimers(); }
+    render();
+    refresh();
+  }
+  toast("Données importées");
 });
 
 // ---------------------------------------------------------------------------
@@ -1730,6 +2009,8 @@ function startTimers() {
   });
 }
 
+let pendingLinks = null; // lien mzecal:// qui a lancé l'application
+
 async function boot() {
   try { setMode(localStorage.getItem(VIEW_KEY)); } catch { setMode("week"); }
   await loadCampus();
@@ -1740,20 +2021,26 @@ async function boot() {
   state.selected = startOfDay(nowWall());
   try { await listen("sync-progress", (e) => progress.step(e.payload ?? {})); } catch {}
 
+  try { state.homework = (await invoke("load_homework")) ?? []; } catch {}
+  try { state.absences = (await invoke("load_absences")) ?? []; } catch {}
+  try {
+    await listen("deep-link://new-url", (e) => openLinks(e.payload));
+    pendingLinks = await invoke("plugin:deep-link|get_current");
+  } catch {}
+
   if (!state.settings.calendars.length) {
     els.onboarding.hidden = false;
     await hideSplash();
+    openLinks(pendingLinks);
     els.onboardingUrl.focus();
     return;
   }
 
   try { state.cache = (await invoke("load_cached_schedule")) ?? { calendars: {} }; } catch {}
   state.cache.calendars ??= {};
-  try { state.homework = (await invoke("load_homework")) ?? []; } catch {}
-  try { state.absences = (await invoke("load_absences")) ?? []; } catch {}
   rebuild();
   showApp();
-  hideSplash();
+  hideSplash().then(() => openLinks(pendingLinks));
   startTimers();
   if (shouldAutoRefresh()) refresh();
 }
