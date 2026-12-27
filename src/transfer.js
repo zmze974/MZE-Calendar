@@ -11,6 +11,11 @@ const MAX_CODE = 40_000;
 /** Au-delà, un QR code devient trop dense pour l'appareil photo d'un téléphone. */
 export const MAX_QR_CHARS = 1200;
 
+export const OPTIONAL_TABS = ["homework", "absences", "campus"];
+/** Version web : agenda importé depuis un fichier, sans adresse à synchroniser. */
+export const FILE_URL = "local:";
+export const isFileUrl = (url) => typeof url === "string" && url.startsWith(FILE_URL) && url.length > FILE_URL.length;
+
 const LIMITS = { calendars: 50, homework: 5000, absences: 20_000 };
 
 /** Texte sans caractères de contrôle ni d'inversion d'écriture ; null si ce n'en est pas un. */
@@ -72,10 +77,10 @@ export function makeBackup({ settings, homework, absences }, now = new Date()) {
 
 const sameUrl = (u) => u.trim().replace(/^webcal:/i, "https:");
 
-function readCalendar(c) {
+function readCalendar(c, files) {
   if (!isObject(c)) return null;
   const id = need(cleanText(c.id, 100)), name = need(cleanText(c.name, 100)), url = need(cleanText(c.url, 2000));
-  if (!id || !name || !url || id.includes("|") || !/^(https?|webcal):\/\/[^\s/]+/i.test(url)) return null;
+  if (!id || !name || !url || id.includes("|") || !(/^(https?|webcal):\/\/[^\s/]+/i.test(url) || (files && isFileUrl(url)))) return null;
   return { id, name, url, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : "#0A84FF", visible: c.visible !== false };
 }
 
@@ -109,12 +114,12 @@ function readPreferences(s) {
   if (["local", "reunion"].includes(s.timezone)) out.timezone = s.timezone;
   for (const k of ["hidePast", "showWeekend", "lowData", "fixTimes"]) if (typeof s[k] === "boolean") out[k] = s[k];
   if (s.animations === null || typeof s.animations === "boolean") out.animations = s.animations;
-  if (Array.isArray(s.mobileTabs)) out.mobileTabs = ["homework", "absences", "campus"].filter((t) => s.mobileTabs.includes(t)).slice(0, 2);
+  if (Array.isArray(s.mobileTabs)) out.mobileTabs = OPTIONAL_TABS.filter((t) => s.mobileTabs.includes(t)).slice(0, 2);
   return out;
 }
 
-/** Lit un fichier de sauvegarde. `ignored` = nombre d'éléments invalides laissés de côté. */
-export function readBackup(text) {
+/** Lit un fichier de sauvegarde. `files` : accepter les agendas venus d'un fichier (web). `ignored` = nombre d'éléments invalides laissés de côté. */
+export function readBackup(text, { files = false } = {}) {
   let data;
   try { data = JSON.parse(text); } catch { throw new Error("Ce fichier n'est pas un .json lisible."); }
   if (!isObject(data) || data.app !== "mze-calendar" || data.type !== "backup") throw new Error("Ce fichier n'est pas une sauvegarde MZE Calendar.");
@@ -133,7 +138,7 @@ export function readBackup(text) {
   const settings = isObject(data.settings) ? data.settings : {};
   return {
     exportedAt: cleanInstant(data.exportedAt),
-    calendars: list(settings.calendars, LIMITS.calendars, readCalendar),
+    calendars: list(settings.calendars, LIMITS.calendars, (c) => readCalendar(c, files)),
     preferences: readPreferences(settings),
     homework: list(data.homework, LIMITS.homework, readHomework),
     absences: list(data.absences, LIMITS.absences, readAbsence),

@@ -326,6 +326,25 @@ END:VCALENDAR\r\n";
         assert!(!c.floating && !courses[1].floating);
     }
 
+    /// Même fichier et même résultat attendu que tests/ics-parser.test.mjs (version web).
+    #[test]
+    fn matches_shared_reference() {
+        let courses = parse_calendar(include_str!("../../tests/fixtures/agenda.ics")).unwrap();
+        let utc = |d: DateTime<FixedOffset>| d.with_timezone(&Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let got: Vec<serde_json::Value> = courses
+            .iter()
+            .map(|c| {
+                let mut v = serde_json::to_value(c).unwrap();
+                v["start"] = utc(c.start).into();
+                v["end"] = utc(c.end).into();
+                v
+            })
+            .collect();
+        let expected: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../tests/fixtures/agenda.json")).unwrap();
+        assert_eq!(got, expected);
+    }
+
     #[test]
     fn converts_tzid() {
         let courses = parse_calendar(SAMPLE).unwrap();

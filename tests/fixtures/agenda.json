@@ -1,0 +1,7 @@
+[
+  { "uid": "ADE2", "subject": "Anglais", "courseType": "TP", "location": null, "details": ["Groupe TP2a"], "start": "2026-09-14T12:00:00Z", "end": "2026-09-14T13:30:00Z", "allDay": false, "floating": false, "slots": [] },
+  { "uid": "ADE5", "subject": "Heure répétée", "courseType": null, "location": null, "details": [], "start": "2026-10-25T00:30:00Z", "end": "2026-10-25T03:00:00Z", "allDay": false, "floating": false, "slots": [] },
+  { "uid": "ADE3", "subject": "SAÉ 3.02 Développer", "courseType": "SAÉ", "location": null, "details": ["TP long, de 10h à 11h50 et 13h20 à 14h15 avec une ligne repliée", "LEROY Paul"], "start": "2026-12-14T06:00:00Z", "end": "2026-12-14T11:00:00Z", "allDay": false, "floating": false, "slots": [[600, 710], [800, 855]] },
+  { "uid": "ADE1", "subject": "R1.01 Initiation au développement - TD", "courseType": "TD", "location": "Amphi A, Bât. 2", "details": ["G1-TD1", "DUPONT Jean"], "start": "2026-12-18T08:00:00Z", "end": "2026-12-18T10:00:00Z", "allDay": false, "floating": false, "slots": [] },
+  { "uid": "1799132400-Sans fin", "subject": "Sans fin", "courseType": null, "location": null, "details": [], "start": "2027-01-05T07:00:00Z", "end": "2027-01-05T08:00:00Z", "allDay": false, "floating": false, "slots": [] }
+]

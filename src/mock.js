@@ -102,6 +102,7 @@ export async function mockInvoke(cmd, args = {}) {
       write(KEYS.cache, cache);
       return entry;
     }
+    case "import_ics": throw "Import indisponible dans la démonstration.";
     case "open_link": window.open(args.url, "_blank", "noopener"); return null;
     case "export_ics": window.__lastExport = args.content; return true;
     case "export_backup": window.__lastBackup = args.content; return true;

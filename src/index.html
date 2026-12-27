@@ -27,7 +27,11 @@
     <div class="onboarding-inner">
       <img class="logo" src="assets/logo.png" width="88" height="88" alt="" aria-hidden="true">
       <h1>MZE Calendar</h1>
-      <p class="lead">Ton emploi du temps en un instant, sur PC et Android. Zéro compte, zéro pub.</p>
+      <p class="lead">Ton emploi du temps en un instant, sur PC, Android et iPhone. Zéro compte, zéro pub.</p>
+
+      <button class="card install-card" type="button" data-install hidden>
+        <span class="row-text"><strong>Installe d'abord l'application</strong><small>Sur iPhone, fais-le avant d'ajouter ton agenda : l'application installée a ses propres données.</small></span>
+      </button>
 
       <form id="onboardingForm" class="card form-card" novalidate="">
         <label for="onboardingUrl">Lien de ton calendrier <span class="muted">(.ics)</span></label>
@@ -37,8 +41,10 @@
           Comment trouver mon lien ?
         </button>
         <p id="onboardingError" class="error" role="alert"></p>
+        <button id="onboardingDownload" class="btn-secondary" type="button" hidden>Télécharger le fichier .ics</button>
         <button id="onboardingSubmit" class="btn-primary" type="submit">Continuer</button>
         <button class="text-btn small" type="button" data-backup-import>J'ai une sauvegarde (.json)</button>
+        <button class="text-btn small web-only" type="button" data-ics-import="onboarding">Importer un fichier .ics</button>
       </form>
     </div>
   </main>
@@ -313,6 +319,14 @@
           </section>
         </div>
 
+        <section class="group" aria-labelledby="installTitle2" data-install-group hidden>
+          <h2 id="installTitle2">Application</h2>
+          <div class="card privacy">
+            <p>Ajoute MZE Calendar à ton écran d'accueil : il s'ouvre comme une application et fonctionne hors ligne.</p>
+            <button class="btn-secondary" type="button" data-install>Installer l'application</button>
+          </div>
+        </section>
+
         <section class="group" aria-labelledby="backupTitle">
           <h2 id="backupTitle">Sauvegarde</h2>
           <div class="card privacy">
@@ -330,6 +344,7 @@
           <div class="card privacy">
             <p><strong>Zéro compte, zéro pub, zéro statistique.</strong> Tes liens, tes cours, tes devoirs et tes absences restent sur ton appareil.</p>
             <p>L'application se connecte uniquement aux adresses de tes agendas, pour télécharger les emplois du temps.</p>
+            <button id="privacyLink" class="btn-secondary" type="button">Politique de confidentialité et mentions légales</button>
             <button id="resetBtn" class="btn-danger" type="button">Réinitialiser mes données</button>
           </div>
         </section>
@@ -350,6 +365,9 @@
       <input id="calName" type="text" maxlength="40" autocomplete="off" placeholder="Ex. Léa, Groupe TD2…">
       <label for="calUrl">Lien .ics</label>
       <input id="calUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…" aria-describedby="calError">
+      <button id="calDownload" class="btn-secondary" type="button" hidden>Télécharger le fichier .ics</button>
+      <button class="btn-secondary web-only" type="button" data-ics-import="editor">Importer un fichier .ics</button>
+      <p id="calFile" class="hint web-only"></p>
       <fieldset class="swatches">
         <legend>Couleur</legend>
         <div id="calColors" class="swatch-list"></div>
@@ -395,6 +413,28 @@
       <ul id="receiveList" class="receive-list" aria-label="Devoirs reçus"></ul>
       <button id="receiveAdd" class="btn-primary" type="submit" disabled>Ajouter</button>
     </form>
+  </dialog>
+
+  <!-- ============ Installer la version web ============ -->
+  <input id="icsFile" type="file" accept=".ics,text/calendar" hidden>
+  <dialog id="installSheet" class="sheet" aria-labelledby="installTitle" closedby="any">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h1 id="installTitle">Installer sur iPhone</h1>
+      <form method="dialog"><button class="text-btn" value="close" autofocus>OK</button></form>
+    </header>
+    <p class="help-intro">Sans App Store, en quelques secondes :</p>
+    <ol class="steps">
+      <li><span><strong>Ouvre cette page dans Safari.</strong></span></li>
+      <li><span><strong>Touche Partager</strong> <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4M7 11H5v10h14V11h-2"></path></svg> dans la barre de Safari. Si tu ne le vois pas, touche d'abord le bouton « ••• ».</span></li>
+      <li><span><strong>Choisis « Sur l'écran d'accueil »</strong>, en faisant défiler la liste, puis touche <strong>Ajouter</strong>.</span></li>
+      <li><span><strong>Ouvre MZE Calendar depuis l'écran d'accueil</strong>, puis ajoute ton agenda.</span></li>
+    </ol>
+    <div class="card tips install-tips">
+      <p><strong>Installe avant de commencer.</strong> L'application installée ne reprend pas ce que tu as saisi dans Safari. Pour le transférer : Réglages → Exporter mes données, puis Importer dans l'application.</p>
+      <p>Sans installation, Safari peut effacer les données d'un site que tu n'as pas ouvert depuis plusieurs jours.</p>
+      <p>Sur un autre appareil : menu de Chrome ou Edge → « Installer l'application ».</p>
+    </div>
   </dialog>
 
   <!-- ============ Importer une sauvegarde ============ -->

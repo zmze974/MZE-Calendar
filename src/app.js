@@ -1,16 +1,13 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
-import { mockInvoke, mockListen } from "./mock.js";
+import { invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
 import { buildIcs } from "./ics-export.js";
 import { STATUS, bySubject, durationMs, filterRecords, findRecord, isAbsence, setRecord, totals } from "./absences.js";
 import { isoDay, parseDay, parseQuick } from "./quick-add.js";
-import { LINK_PREFIX, MAX_BACKUP_BYTES, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, makeBackup, mergeBackup, readBackup } from "./transfer.js";
+import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-// Hors Tauri (navigateur classique), mock.js fournit des données factices.
-const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke;
-const listen = window.__TAURI__?.event?.listen ?? mockListen;
-
+const PRIVACY_URL = "https://zmze974.github.io/MZE-Calendar/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
 const STALE_LOW_DATA_MS = 3 * 3_600_000; // mode bas débit
@@ -52,6 +49,7 @@ const els = Object.fromEntries([
   "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
   "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
   "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
+  "onboardingDownload", "calDownload", "calFile", "icsFile", "installSheet", "privacyLink",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -209,6 +207,7 @@ function shouldAutoRefresh() {
   if (state.syncing || Date.now() - state.lastAttempt < RETRY_MS) return false;
   const limit = staleLimit();
   return visibleCals().some((cal) => {
+    if (isFileUrl(cal.url)) return false;
     const at = cacheOf(cal.id)?.fetchedAt;
     return !at || Date.now() - new Date(at) > limit;
   });
@@ -299,8 +298,12 @@ async function syncCalendars(cals) {
 async function refresh({ manual = false } = {}) {
   if (state.syncing) return;
   // En mode bas débit, on ne télécharge que les agendas affichés.
-  const cals = state.settings.lowData ? visibleCals() : state.settings.calendars;
-  if (!cals.length) return;
+  const wanted = state.settings.lowData ? visibleCals() : state.settings.calendars;
+  const cals = wanted.filter((c) => !isFileUrl(c.url));
+  if (!cals.length) {
+    if (manual && wanted.length) toast("Agenda importé depuis un fichier : pour le mettre à jour, modifie-le dans Réglages et importe le nouveau fichier.");
+    return;
+  }
   const failures = await syncCalendars(cals);
   rebuild();
   render();
@@ -574,7 +577,7 @@ function drawDay() {
 
 const ICON_SYNC = '<svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>';
 /** Échec dû au réseau (serveur injoignable), et non au lien lui-même. */
-const isNetworkError = (msg) => /^(Serveur (trop lent|introuvable|inaccessible)|Erreur réseau)/.test(msg ?? "");
+const isNetworkError = (msg) => /^(Serveur (trop lent|introuvable|inaccessible)|Erreur réseau|Pas de connexion)/.test(msg ?? "");
 
 /** État de la synchronisation d'une liste d'agendas : genre (couleur), texte complet, mot court. */
 function syncState(cals) {
@@ -693,7 +696,7 @@ function courseText(c) {
 async function copyText(text) {
   try {
     // Dans l'app : presse-papiers natif (fonctionne aussi pendant un appui long tactile).
-    if (window.__TAURI__) await invoke("plugin:clipboard-manager|write_text", { text });
+    if (isNative) await invoke("plugin:clipboard-manager|write_text", { text });
     else await navigator.clipboard.writeText(text);
     return true;
   } catch {
@@ -1113,7 +1116,7 @@ els.backupFile.addEventListener("change", async () => {
   if (!file) return;
   try {
     if (file.size > MAX_BACKUP_BYTES) throw new Error("Ce fichier est trop gros pour une sauvegarde MZE Calendar.");
-    backup = readBackup(await file.text());
+    backup = readBackup(await file.text(), { files: isWeb });
   } catch (err) { toast(err.message); return; }
   els.backupPrefs.checked = !state.settings.calendars.length; // app vide : on reprend tout
   const { stats } = mergeBackup(state, backup, mergeOptions());
@@ -1395,10 +1398,9 @@ for (const radio of document.querySelectorAll('input[name="campusFilter"]')) {
   radio.addEventListener("change", () => { state.campusFilter = radio.value; crossfade(renderCampus); });
 }
 
-els.campusView.addEventListener("click", async (e) => {
+els.campusView.addEventListener("click", (e) => {
   const url = e.target.closest("[data-url]")?.dataset.url;
-  if (!url) return;
-  try { await invoke("open_link", { url }); } catch (err) { toast(`Impossible d'ouvrir le lien : ${err}`); }
+  if (url) openLink(url);
 });
 
 // ---------------------------------------------------------------------------
@@ -1621,7 +1623,7 @@ function renderSettings() {
     const err = state.errors.get(cal.id);
     const badge = err ? `<span class="cal-alert">${isNetworkError(err) ? "Hors ligne" : "Erreur"}</span>` : "";
     const reason = isNetworkError(err) ? "Serveur injoignable." : err?.split("\n")[0];
-    const sub = err ? `${reason}${at ? ` Données de ${fmtSync(new Date(at))}.` : ""}` : at ? `Mis à jour ${fmtSync(new Date(at))}` : "Jamais synchronisé";
+    const sub = err ? `${reason}${at ? ` Données de ${fmtSync(new Date(at))}.` : ""}` : isFileUrl(cal.url) ? (at ? `Fichier importé ${fmtSync(new Date(at))}` : "Fichier à importer de nouveau") : at ? `Mis à jour ${fmtSync(new Date(at))}` : "Jamais synchronisé";
     return `<li class="cal-row" style="--c:${esc(cal.color)}">
       <span class="cal-dot" aria-hidden="true"></span>
       <span class="row-text"><span>${esc(cal.name)}</span><small>${esc(sub)}</small></span>${badge}
@@ -1688,8 +1690,11 @@ function openCalEditor(cal) {
   els.calEditorTitle.textContent = cal ? "Modifier l'agenda" : "Emploi du temps d'un ami";
   els.calSave.textContent = cal ? "Enregistrer" : "Ajouter";
   els.calName.value = cal?.name ?? "";
-  els.calUrl.value = cal?.url ?? "";
+  els.calUrl.value = isFileUrl(cal?.url) ? "" : cal?.url ?? "";
   els.calError.textContent = "";
+  els.calDownload.hidden = true;
+  pickedIcs = null;
+  els.calFile.textContent = isFileUrl(cal?.url) ? `Fichier actuel : ${cal.url.slice(FILE_URL.length)}` : "";
   els.calDelete.hidden = !cal;
   els.calColors.innerHTML = CAL_COLORS.map(([c, label]) => `<label class="swatch" style="--c:${c}">
       <input type="radio" name="calColor" value="${c}" ${c === color ? "checked" : ""} aria-label="${label}"><span aria-hidden="true"></span></label>`).join("");
@@ -1700,8 +1705,9 @@ function openCalEditor(cal) {
 els.calForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const editing = state.editing;
-  const url = els.calUrl.value.trim();
+  const url = els.calUrl.value.trim() || pickedIcs?.url || (isFileUrl(editing?.url) ? editing.url : "");
   els.calError.textContent = "";
+  els.calDownload.hidden = true;
   if (!url) { els.calError.textContent = "Colle le lien .ics de cet agenda."; els.calUrl.focus(); return; }
   if (state.syncing) { els.calError.textContent = "Synchronisation en cours, réessaie dans un instant."; return; }
   const draft = {
@@ -1716,9 +1722,13 @@ els.calForm.addEventListener("submit", async (e) => {
   const label = els.calSave.textContent;
   els.calSave.textContent = "Vérification…";
   try {
-    if (!editing || editing.url.trim() !== url) {
+    if (pickedIcs && url === pickedIcs.url) {
+      try { state.cache.calendars[draft.id] = await invoke("import_ics", { id: draft.id, ...pickedIcs }); }
+      catch (err) { els.calError.textContent = String(err); return; }
+      state.errors.delete(draft.id);
+    } else if (!editing || editing.url.trim() !== url) {
       const failures = await syncCalendars([draft]);
-      if (failures.length) { els.calError.textContent = failures[0][1]; return; }
+      if (failures.length) { els.calError.textContent = failures[0][1]; els.calDownload.hidden = !isWeb; return; }
     }
     const previous = structuredClone(state.settings);
     const next = structuredClone(state.settings);
@@ -1756,6 +1766,68 @@ els.calDelete.addEventListener("click", async () => {
   await changeSettings((s) => { s.calendars = s.calendars.filter((c) => c.id !== cal.id); });
   toast("Agenda supprimé");
 });
+
+// ---------- Version web : fichier .ics quand l'établissement bloque les navigateurs ----------
+
+let pickedIcs = null; // { url: "local:nom.ics", bytes }
+let icsTarget = "";
+
+for (const btn of document.querySelectorAll("[data-ics-import]")) {
+  btn.addEventListener("click", () => { icsTarget = btn.dataset.icsImport; els.icsFile.click(); });
+}
+
+els.icsFile.addEventListener("change", async () => {
+  const file = els.icsFile.files[0];
+  els.icsFile.value = "";
+  if (!file) return;
+  const picked = { url: FILE_URL + (file.name || "agenda.ics").slice(0, 100), bytes: new Uint8Array(await file.arrayBuffer()) };
+  if (icsTarget === "editor") {
+    pickedIcs = picked;
+    els.calUrl.value = "";
+    els.calError.textContent = "";
+    els.calFile.textContent = `Fichier choisi : ${file.name}`;
+    return;
+  }
+  els.onboardingError.textContent = "";
+  const settings = { ...state.settings, calendars: [{ id: "main", name: "Mon emploi du temps", color: CAL_COLORS[0][0], url: picked.url, visible: true }] };
+  try {
+    const entry = await invoke("import_ics", { id: "main", ...picked });
+    state.settings = await invoke("save_settings", { settings });
+    state.cache.calendars.main = entry;
+  } catch (err) { showOnboarding(String(err)); return; }
+  state.errors.clear();
+  state.selected = startOfDay(nowWall());
+  rebuild();
+  showApp();
+  startTimers();
+});
+
+for (const [btn, input] of [[els.onboardingDownload, els.onboardingUrl], [els.calDownload, els.calUrl]]) {
+  btn.addEventListener("click", () => openLink(input.value.trim().replace(/^webcal:/i, "https:")));
+}
+
+async function openLink(url) {
+  try { await invoke("open_link", { url }); } catch (err) { toast(`Impossible d'ouvrir le lien : ${err}`); }
+}
+
+els.privacyLink.addEventListener("click", () => openLink(isNative ? PRIVACY_URL : new URL("privacy.html", location.href).href));
+
+// ---------- Version web : installation ----------
+
+let installPrompt = null; // Chrome, Edge : installation proposée par le navigateur
+function showInstall(visible) {
+  for (const el of document.querySelectorAll("[data-install-group], .install-card")) el.hidden = !visible;
+}
+showInstall(isWeb && !isStandalone && isIos);
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; showInstall(true); });
+window.addEventListener("appinstalled", () => showInstall(false));
+for (const btn of document.querySelectorAll("[data-install]")) {
+  btn.addEventListener("click", () => {
+    if (!installPrompt) { els.installSheet.showModal(); return; }
+    installPrompt.prompt();
+    installPrompt = null;
+  });
+}
 
 // ---------- Confirmation & réinitialisation ----------
 
@@ -1806,6 +1878,7 @@ els.onboardingForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   const url = els.onboardingUrl.value.trim();
   els.onboardingError.textContent = "";
+  els.onboardingDownload.hidden = true;
   if (!url) { els.onboardingError.textContent = "Colle d'abord le lien de ton calendrier."; els.onboardingUrl.focus(); return; }
   if (!/^(https?|webcal):\/\/\S+$/i.test(url)) {
     els.onboardingError.textContent = "Lien invalide : il doit commencer par https://";
@@ -1821,6 +1894,7 @@ els.onboardingForm.addEventListener("submit", async (e) => {
     state.settings.calendars = [];
     rebuild();
     showOnboarding(failures[0][1]);
+    els.onboardingDownload.hidden = !isWeb;
     els.onboardingUrl.focus();
     return;
   }

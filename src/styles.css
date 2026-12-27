@@ -67,6 +67,7 @@
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text); max-width: 100vw; }
 [hidden] { display: none !important; }
+html:not(.web) .web-only { display: none !important; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 h1, h2, h3, p { margin: 0; }
@@ -1053,3 +1054,9 @@ label.row { cursor: pointer; }
   transition: none !important;
   scroll-behavior: auto !important;
 }
+
+/* ---------- Version web ---------- */
+
+.install-card { display: block; width: 100%; padding: 14px 16px; text-align: left; color: inherit; font: inherit; }
+.inline-icon { display: inline-block; width: 20px; height: 20px; vertical-align: -4px; color: var(--accent-text); }
+.install-tips { margin-top: 18px; }

@@ -14,6 +14,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `.gitignore` couvre les fichiers `.env`, `.ics`, clés de signature et binaires ; lien ADE retiré des tests.
 
 ### Ajouté
+- Version web installable (PWA) pour iPhone et navigateur : hors ligne, données gardées sur l'appareil, tutoriel d'installation.
+- Version web : import d'un fichier `.ics` quand l'établissement bloque la lecture depuis un navigateur.
+- Page « Politique de confidentialité et mentions légales » (`privacy.html`).
 - Devoirs : barre d'ajout rapide (« R315 vendredi TP Wireshark ») qui reconnaît la matière et la date, avec aperçu modifiable.
 - Partage de devoirs par QR code dessiné dans l'application, code texte ou lien `mzecal://`, avec aperçu et détection des doublons à la réception. Aucune permission caméra.
 - Sauvegarde et import `.json` (agendas, devoirs, absences, réglages) par fusion, y compris depuis l'écran d'accueil.

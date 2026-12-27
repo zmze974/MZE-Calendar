@@ -1,0 +1,39 @@
+// Construit la version web dans dist-web/ : src/ + web/, balises PWA et Service Worker.
+import { createHash } from "node:crypto";
+import { cpSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const root = fileURLToPath(new URL("..", import.meta.url));
+const out = join(root, "dist-web");
+rmSync(out, { recursive: true, force: true });
+cpSync(join(root, "src"), out, { recursive: true });
+cpSync(join(root, "web"), out, { recursive: true });
+cpSync(join(root, "LICENSE"), join(out, "LICENSE.txt"));
+
+// connect-src : les agendas sont hébergés par chaque établissement, à une adresse inconnue d'avance.
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
+const head = `<meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="${CSP}">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Emploi du temps universitaire, devoirs et absences. Sans compte, sans pub, tout reste sur ton appareil.">
+  <meta name="theme-color" content="#0B0D12">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MZE Calendar">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">`;
+const index = join(out, "index.html");
+const html = readFileSync(index, "utf8");
+if (html.split('<meta charset="utf-8">').length !== 2) throw new Error("index.html : balise charset introuvable");
+writeFileSync(index, html.replace('<meta charset="utf-8">', () => head));
+
+const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
+  .map((f) => relative(out, join(f.parentPath, f.name)).split(sep).join("/")).filter((f) => f !== "sw.js").sort();
+const hash = createHash("sha256");
+for (const f of files) hash.update(f).update(readFileSync(join(out, f)));
+const sw = join(out, "sw.js");
+hash.update(readFileSync(sw));
+// GitHub Pages sert « ./ » : l'accueil est enregistré sous cette adresse aussi.
+writeFileSync(sw, readFileSync(sw, "utf8").replace("__VERSION__", hash.digest("hex").slice(0, 12)).replace("__FILES__", () => JSON.stringify(["./", ...files])));
+console.log(`dist-web : ${files.length} fichiers`);

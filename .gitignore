@@ -13,6 +13,7 @@ keystore.properties
 .env.*
 !.env.example
 *.ics
+!tests/fixtures/*.ics
 
 # Binaires (publiés dans Releases)
 *.apk
@@ -24,3 +25,6 @@ keystore.properties
 
 # iOS hors périmètre V0.0.1
 src-tauri/icons/ios/
+
+# Version web construite
+dist-web/
