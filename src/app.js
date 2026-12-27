@@ -1,6 +1,7 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
 import { mockInvoke, mockListen } from "./mock.js";
 import { buildIcs } from "./ics-export.js";
+import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
 // Hors Tauri (navigateur classique), mock.js fournit des données factices.
 const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke;
@@ -41,7 +42,7 @@ const els = Object.fromEntries([
  "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn",
   "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
   "hwView", "hwCount", "hwTitle", "hwBadge",
-  "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
+  "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
   "confirmDialog", "confirmTitle", "confirmText", "confirmOk",
@@ -49,14 +50,14 @@ const els = Object.fromEntries([
 ].map((id) => [id, $(id)]));
 
 const state = {
-  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null },
+  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local" },
   offline: !navigator.onLine,
   cache: { calendars: {} },
   courses: [],          // cours des agendas visibles, triés
   byDay: new Map(),
   byKey: new Map(),
   homework: [],
-  selected: startOfDay(new Date()),
+  selected: startOfDay(nowWall()),
   tab: "schedule",
   mode: "week",         // emploi du temps sur grand écran : "week" | "day"
   campus: { items: [] },
@@ -88,7 +89,8 @@ const fmtDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeri
 
 function fmtSync(date) {
   if (!date) return "—";
-  return sameDay(date, new Date()) ? fmtTime.format(date) : `${fmtShortDate.format(date)} ${fmtTime.format(date)}`;
+  date = wall(date);
+  return sameDay(date, nowWall()) ? fmtTime.format(date) : `${fmtShortDate.format(date)} ${fmtTime.format(date)}`;
 }
 
 function fmtDuration(ms) {
@@ -100,7 +102,7 @@ function fmtDuration(ms) {
 
 /** « aujourd'hui à 14:00 », « demain à 08:00 », « lun. 12 janv. à 10:15 » */
 function fmtWhen(d) {
-  const today = startOfDay(new Date());
+  const today = startOfDay(nowWall());
   const prefix = sameDay(d, today) ? "aujourd'hui" : sameDay(d, addDays(today, 1)) ? "demain" : fmtDay.format(d);
   return `${prefix} à ${fmtTime.format(d)}`;
 }
@@ -141,13 +143,19 @@ const courseColor = (c) => (multi() ? c.cal.color : subjectColor(c.subject));
 let searchIndex = null;
 let dueMemo = new Map();
 
-function rebuild() {
-  const list = [];
-  for (const cal of visibleCals()) {
-    for (const c of cacheOf(cal.id)?.courses ?? []) {
-      list.push({ ...c, s: new Date(c.start), e: new Date(c.end), cal, key: `${cal.id}|${c.uid}|${c.start}` });
-    }
+let courseMemo = new Map();
+/** Cours d'un agenda (même masqué), au fuseau et aux horaires choisis dans les réglages. */
+function coursesOf(cal) {
+  if (!courseMemo.has(cal.id)) {
+    courseMemo.set(cal.id, buildCourses(cal, cacheOf(cal.id)?.courses ?? [], { fixTimes: state.settings.fixTimes }));
   }
+  return courseMemo.get(cal.id);
+}
+
+function rebuild() {
+  setZone(state.settings.timezone);
+  courseMemo = new Map();
+  const list = visibleCals().flatMap(coursesOf);
   list.sort((a, b) => a.s - b.s || a.e - b.e);
   state.courses = list;
   state.byDay = new Map();
@@ -318,7 +326,7 @@ function visibleDays(monday) {
 }
 
 function renderWeek() {
-  const today = new Date();
+  const today = nowWall();
   els.weekDays.innerHTML = visibleDays(startOfWeek(state.selected)).map((d) => {
     const selected = sameDay(d, state.selected);
     const isToday = sameDay(d, today);
@@ -371,6 +379,7 @@ function courseLabel(c, now, hwCount) {
   if (multi()) parts.push(`agenda ${c.cal.name}`);
   if (now >= c.s && now < c.e) parts.push(`en cours, fin dans ${fmtDuration(c.e - now)}`);
   else if (now >= c.e) parts.push("terminé");
+  if (c.corrected) parts.push("horaire corrigé");
   if (hwCount) parts.push(plural(hwCount, "devoir"));
   return parts.join(", ");
 }
@@ -443,7 +452,7 @@ function weekEvent(c, now, hwCount, { style = "", cls = "" } = {}) {
 }
 
 function weekGrid() {
-  const now = new Date();
+  const now = nowWall();
   const days = visibleDays(startOfWeek(state.selected));
   const hwMap = homeworkByCourse();
   const hidden = (c) => state.settings.hidePast && sameDay(c.s, now) && c.e <= now;
@@ -507,7 +516,7 @@ function drawDay() {
   if (weekMode() && hasCachedData()) { view.innerHTML = weekGrid(); return; }
 
   const all = state.byDay.get(dayKey(state.selected)) ?? [];
-  const now = new Date();
+  const now = nowWall();
   let courses = all;
   let hidden = 0;
   if (state.settings.hidePast && sameDay(state.selected, now)) {
@@ -702,10 +711,10 @@ function dueCourse(h) {
   const sources = cal ? [cal] : state.settings.calendars;
   let best = null;
   for (const src of sources) {
-    for (const raw of cacheOf(src.id)?.courses ?? []) {
-      const s = new Date(raw.start);
-      if (s <= after || (best && s >= best.s) || subjectKey(raw.subject) !== key) continue;
-      best = { ...raw, s, e: new Date(raw.end), cal: src, key: `${src.id}|${raw.uid}|${raw.start}` };
+    for (const c of coursesOf(src)) {
+      // Une séance découpée compte pour un seul cours : son premier créneau.
+      if (c.part || c.anchor <= after || (best && c.anchor >= best.anchor) || subjectKey(c.subject) !== key) continue;
+      best = c;
     }
   }
   dueMemo.set(memoKey, best);
@@ -713,7 +722,7 @@ function dueCourse(h) {
 }
 
 /** Cours à venir → devoir pour ce cours ; cours commencé ou passé → pour le suivant. */
-const afterFor = (c) => (new Date() < c.s ? new Date(c.s.getTime() - 1) : c.s);
+const afterFor = (c) => (nowWall() < c.sessionStart ? new Date(c.anchor.getTime() - 1) : c.anchor);
 
 function openCourse(c) {
   state.sheetCourse = c;
@@ -721,6 +730,10 @@ function openCourse(c) {
   const rows = [
     `<p class="info-line">${ICON_CLOCK}<span>${esc(fmtTitle.format(c.s))}${c.allDay ? " · toute la journée" : ` · ${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}`}</span></p>`,
   ];
+  if (c.corrected) {
+    const [s, e] = c.original;
+    rows.push(`<p class="info-line muted">${ICON_EDIT}<span>${esc(`Horaire corrigé d'après la description (${fmtTime.format(s)} – ${fmtTime.format(e)} dans l'agenda)`)}</span></p>`);
+  }
   if (c.courseType) rows.push(`<p class="info-line"><span class="tag" style="--c:${courseColor(c)}">${esc(c.courseType)}</span></p>`);
   if (c.location) rows.push(`<p class="info-line">${ICON_PIN}<span>${esc(c.location)}</span></p>`);
   if (c.details?.length) rows.push(`<p class="info-line">${ICON_USER}<span>${esc(c.details.join(" · "))}</span></p>`);
@@ -736,13 +749,13 @@ function openCourse(c) {
 function renderCourseHomework() {
   const c = state.sheetCourse;
   if (!c) return;
-  const items = state.homework.filter((h) => dueCourse(h)?.key === c.key);
+  const items = state.homework.filter((h) => dueCourse(h)?.session === c.session);
   els.courseHwList.innerHTML = items.map((h) =>
     `<li class="${h.done ? "done" : ""}">${ICON_HW}<span>${esc(h.text)}</span></li>`).join("");
   els.courseHwList.hidden = !items.length;
   const due = dueCourse({ subject: c.subject, calendarId: c.cal.id, after: afterFor(c).toISOString() });
   els.hwDue.textContent = due
-    ? `Pour le cours ${due.key === c.key ? "ci-dessus" : "suivant"} : ${fmtWhen(due.s)}`
+    ? `Pour le cours ${due.session === c.session ? "ci-dessus" : "suivant"} : ${fmtWhen(due.s)}`
     : "Aucun prochain cours de cette matière trouvé : le devoir sera ajouté sans date.";
 }
 
@@ -808,7 +821,7 @@ function homeworkItem({ h, due }, now) {
 }
 
 function renderHomework() {
-  const now = new Date();
+  const now = nowWall();
   const items = state.homework.map((h) => ({ h, due: dueCourse(h) }));
   const todo = items.filter((x) => !x.h.done).sort((a, b) => (a.due?.s ?? Infinity) - (b.due?.s ?? Infinity));
   const done = items.filter((x) => x.h.done).sort((a, b) => b.h.createdAt.localeCompare(a.h.createdAt));
@@ -893,11 +906,11 @@ const CAMPUS_ICONS = {
 
 const isDateOnly = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
 /** « 2027-02-15 » est une date locale, pas minuit UTC. */
-const campusDate = (value) => new Date(isDateOnly(value) ? `${value}T00:00:00` : value);
+const campusDate = (value) => (isDateOnly(value) ? new Date(`${value}T00:00:00`) : wall(value));
 
 /** Événements : à venir, le plus proche d'abord. News : la plus récente d'abord. */
 function campusItems(type) {
-  const today = startOfDay(new Date());
+  const today = startOfDay(nowWall());
   const items = state.campus.items.filter((x) => x.type === type)
     .map((x) => ({ ...x, s: campusDate(x.start), e: campusDate(x.end ?? x.start), allDay: isDateOnly(x.start) }));
   return type === "event"
@@ -914,7 +927,7 @@ function campusWhen(x) {
 function campusCard(x) {
   let alert = "";
   if (x.deadline) {
-    const days = Math.round((x.s - startOfDay(new Date())) / DAY_MS);
+    const days = Math.round((x.s - startOfDay(nowWall())) / DAY_MS);
     const left = days > 1 ? `J-${days}` : days === 1 ? "demain" : "aujourd'hui";
     alert = `<span class="campus-alert">Date limite · ${left}</span>`;
   }
@@ -976,14 +989,14 @@ function exportEvents(withCampus) {
     if (!due) { undated++; continue; }
     events.push({
       id: `devoir-${h.id}`, title: `Devoir ${h.subject} : ${h.text.split("\n")[0]}`, description: h.text, location: due.location,
-      start: due.s, end: due.e, allDay: due.allDay, updatedAt: new Date(h.updatedAt ?? h.createdAt),
+      start: due.allDay ? due.s : toInstant(due.s), end: due.allDay ? due.e : toInstant(due.e), allDay: due.allDay, updatedAt: new Date(h.updatedAt ?? h.createdAt),
     });
   }
   if (withCampus) {
     for (const x of campusItems("event")) {
       events.push({
         id: `campus-${x.id}`, title: x.deadline ? `Date limite : ${x.title}` : x.title, description: x.summary,
-        location: x.campus, url: x.url, start: x.s, end: x.e, allDay: x.allDay,
+        location: x.campus, url: x.url, start: x.allDay ? x.s : toInstant(x.s), end: x.allDay ? x.e : toInstant(x.e), allDay: x.allDay,
       });
     }
   }
@@ -1016,12 +1029,12 @@ let searchBuiltAt = 0;
 
 function getIndex() {
   if (searchIndex && Date.now() - searchBuiltAt < 10 * 60_000) return searchIndex;
-  const from = Date.now();
+  const from = nowWall().getTime();
   const to = from + SEARCH_DAYS * DAY_MS;
   searchIndex = state.courses
     .filter((c) => c.e >= from && c.s <= to)
     .map((c) => ({ c, text: norm([c.subject, c.courseType, c.location, ...(c.details ?? []), c.cal.name].join(" ")) }));
-  searchBuiltAt = from;
+  searchBuiltAt = Date.now();
   return searchIndex;
 }
 
@@ -1079,7 +1092,7 @@ function runSearch() {
     groups.at(-1).list.push(c);
   }
   els.searchPanel.innerHTML = `<p class="search-count">${results.length} cours${results.length === 100 ? " (100 premiers)" : ""}</p>` +
-    groups.map((g) => `<section class="result-day"><h2>${esc(sameDay(g.d, new Date()) ? "Aujourd'hui" : fmtTitle.format(g.d))}</h2>
+    groups.map((g) => `<section class="result-day"><h2>${esc(sameDay(g.d, nowWall()) ? "Aujourd'hui" : fmtTitle.format(g.d))}</h2>
       <ul class="card result-list">${g.list.map((c) => `<li><button type="button" class="result" data-key="${esc(c.key)}" style="--c:${courseColor(c)}">
         <span class="result-time">${c.allDay ? "Journée" : `${fmtTime.format(c.s)}<small>${fmtTime.format(c.e)}</small>`}</span>
         <span class="result-body"><span class="result-title">${esc(c.subject)}${c.courseType ? ` · ${esc(c.courseType)}` : ""}</span>
@@ -1195,6 +1208,8 @@ function renderSettings() {
   els.optHidePast.checked = state.settings.hidePast;
   els.optShowWeekend.checked = state.settings.showWeekend;
   els.optLowData.checked = state.settings.lowData;
+  els.optFixTimes.checked = state.settings.fixTimes;
+  for (const r of document.querySelectorAll('input[name="timezone"]')) r.checked = r.value === state.settings.timezone;
   for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === state.settings.theme;
   renderStatus();
 }
@@ -1206,6 +1221,22 @@ for (const radio of document.querySelectorAll('input[name="theme"]')) {
 
 for (const [el, key] of [[els.optHidePast, "hidePast"], [els.optShowWeekend, "showWeekend"], [els.optLowData, "lowData"], [els.optAnimations, "animations"]]) {
   el.addEventListener("change", () => changeSettings((s) => { s[key] = el.checked; }));
+}
+
+els.optFixTimes.addEventListener("change", async () => {
+  await changeSettings((s) => { s.fixTimes = els.optFixTimes.checked; });
+  // Un cache d'une ancienne version ne contient pas encore les horaires de la description.
+  if (state.settings.fixTimes) refresh();
+});
+
+for (const radio of document.querySelectorAll('input[name="timezone"]')) {
+  radio.addEventListener("change", () => {
+    const onToday = sameDay(state.selected, nowWall());
+    changeSettings((s) => { s.timezone = radio.value; });
+    if (onToday) state.selected = startOfDay(nowWall());
+    render();
+    renderCampus();
+  });
 }
 
 els.calList.addEventListener("change", (e) => {
@@ -1358,7 +1389,7 @@ els.onboardingForm.addEventListener("submit", async (e) => {
   }
   const draft = { id: "main", name: "Mon emploi du temps", color: CAL_COLORS[0][0], url, visible: true };
   state.settings.calendars = [draft];
-  state.selected = startOfDay(new Date());
+  state.selected = startOfDay(nowWall());
   showApp();
   const failures = await syncCalendars([draft]);
   if (failures.length) {
@@ -1420,7 +1451,7 @@ els.dayView.addEventListener("click", (e) => {
 });
 DESKTOP.addEventListener("change", () => { if (!els.app.hidden) render(); });
 
-els.todayBtn.addEventListener("click", () => { select(new Date(), { announceDay: true }); els.dayTitle.focus({ preventScroll: true }); });
+els.todayBtn.addEventListener("click", () => { select(nowWall(), { announceDay: true }); els.dayTitle.focus({ preventScroll: true }); });
 els.refreshBtn.addEventListener("click", () => refresh({ manual: true }));
 
 /** Jour suivant/précédent, en sautant les week-ends vides (sauf option « tous les jours »). */
@@ -1442,7 +1473,7 @@ document.addEventListener("keydown", (e) => {
   if (state.tab !== "schedule" || isSearching()) return;
   if (e.key === "ArrowLeft") step(-1);
   else if (e.key === "ArrowRight") step(1);
-  else if (e.key.toLowerCase() === "t") select(new Date(), { announceDay: true });
+  else if (e.key.toLowerCase() === "t") select(nowWall(), { announceDay: true });
 });
 
 // ---------- Cartes de cours : toucher = fiche, appui long = copier / partager ----------
@@ -1542,7 +1573,7 @@ function startTimers() {
   timersStarted = true;
   // Indicateur « en cours » + rafraîchissement automatique.
   setInterval(() => {
-    if ((weekMode() || sameDay(state.selected, new Date())) && !document.querySelector(".pressing")) renderDay();
+    if ((weekMode() || sameDay(state.selected, nowWall())) && !document.querySelector(".pressing")) renderDay();
     renderStatus(); // « données anciennes » peut apparaître avec le temps
     if (shouldAutoRefresh()) refresh();
   }, 30_000);
@@ -1559,6 +1590,8 @@ async function boot() {
   try { state.settings = { ...state.settings, ...(await invoke("load_settings")) }; } catch {}
   applyTheme(state.settings.theme === "light" ? "light" : "dark");
   applyMotion(state.settings.animations);
+  setZone(state.settings.timezone);
+  state.selected = startOfDay(nowWall());
   try { await listen("sync-progress", (e) => progress.step(e.payload ?? {})); } catch {}
 
   if (!state.settings.calendars.length) {

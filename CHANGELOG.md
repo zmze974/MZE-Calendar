@@ -14,6 +14,8 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - `.gitignore` couvre les fichiers `.env`, `.ics`, clés de signature et binaires ; lien ADE retiré des tests.
 
 ### Ajouté
+- Réglages → Affichage : « Corriger les horaires » applique les plages écrites dans la description (« 10h à 11h50 et 13h20 à 14h15 »), découpe la séance et fait apparaître la pause. Désactivé par défaut ; en cas de doute, l'horaire de l'agenda est conservé.
+- Réglages → Affichage : choix du fuseau, La Réunion (UTC+4) ou heure locale de l'appareil (par défaut).
 - Visuels de présentation dans le README (thèmes clair et sombre, aperçu des fonctionnalités) ; captures de la version actuelle repliées sous l'aperçu.
 - Logo officiel : paille-en-queue blanc sur dégradé bleu (clin d'œil à La Réunion), décliné en icônes Windows et Android, dans l'onboarding et l'écran de lancement.
 - Icône adaptative Android plein cadre (fond bleu, oiseau dans la zone sûre) : plus de coins blancs selon le masque du lanceur.

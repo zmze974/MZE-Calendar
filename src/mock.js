@@ -56,7 +56,9 @@ function sampleCourses(id) {
   }
   return list.map(([w, d, sh, sm, eh, em, subject, courseType, location, details], i) => ({
     uid: `${id}-${i}`, subject, courseType, location, details,
-    start: at(w, d, sh, sm), end: at(w, d, eh, em), allDay: false,
+    start: at(w, d, sh, sm), end: at(w, d, eh, em), allDay: false, floating: false,
+    // Séance mal placée dans l'agenda : horaires réels dans la description.
+    slots: subject.startsWith("SAÉ") ? [[600, 710], [800, 855]] : [],
   }));
 }
 
@@ -71,7 +73,7 @@ export async function mockListen(event, cb) {
 
 export async function mockInvoke(cmd, args = {}) {
   await sleep(120);
-  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false });
+  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local" });
   // Ancien format de l'aperçu (un seul lien)
   if (settings.icsUrl && !settings.calendars?.length) {
     settings.calendars = [{ id: "main", name: "Mon emploi du temps", color: "#0A84FF", url: settings.icsUrl, visible: true }];

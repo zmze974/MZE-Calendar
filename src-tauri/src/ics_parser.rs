@@ -2,10 +2,13 @@
 //! Hyperplanning, etc. On ne garde que les `VEVENT` et on convertit toutes
 //! les dates vers le fuseau horaire local de l'appareil.
 
-use chrono::{DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use std::sync::OnceLock;
+
+use chrono::{DateTime, Datelike, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use ical::parser::ical::component::IcalEvent;
 use ical::property::Property;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 /// Un cours prêt à être affiché par le frontend.
@@ -23,6 +26,12 @@ pub struct Course {
     pub start: DateTime<FixedOffset>,
     pub end: DateTime<FixedOffset>,
     pub all_day: bool,
+    /// Heure écrite sans fuseau : à afficher telle quelle.
+    #[serde(default)]
+    pub floating: bool,
+    /// Plages horaires écrites dans DESCRIPTION, en minutes depuis minuit.
+    #[serde(default)]
+    pub slots: Vec<[u16; 2]>,
 }
 
 pub fn parse_calendar(raw: &str) -> Result<Vec<Course>, String> {
@@ -37,7 +46,8 @@ pub fn parse_calendar(raw: &str) -> Result<Vec<Course>, String> {
 }
 
 fn parse_event(ev: &IcalEvent) -> Option<Course> {
-    let (start, all_day) = parse_dt(prop(ev, "DTSTART")?)?;
+    let dtstart = prop(ev, "DTSTART")?;
+    let (start, all_day) = parse_dt(dtstart)?;
     let end = prop(ev, "DTEND")
         .and_then(parse_dt)
         .map(|(d, _)| d)
@@ -58,11 +68,14 @@ fn parse_event(ev: &IcalEvent) -> Option<Course> {
 
     let course_type = detect_type(&subject).or_else(|| details.iter().find_map(|l| detect_type(l)));
 
+    let slots = if all_day { Vec::new() } else { time_slots(&description, start) };
+    let floating = !all_day && is_floating(dtstart);
+
     let uid = prop_text(ev, "UID")
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("{}-{}", start.timestamp(), subject));
 
-    Some(Course { uid, subject, course_type, location, details, start, end, all_day })
+    Some(Course { uid, subject, course_type, location, details, start, end, all_day, floating, slots })
 }
 
 // ---------------------------------------------------------------------------
@@ -137,6 +150,13 @@ fn parse_dt(p: &Property) -> Option<(DateTime<FixedOffset>, bool)> {
     Some((local_from_naive(naive)?, false))
 }
 
+/// Ni `Z`, ni TZID reconnu : `parse_dt` a supposé l'heure de l'appareil.
+fn is_floating(p: &Property) -> bool {
+    let utc = p.value.as_deref().is_some_and(|v| v.trim().ends_with(['Z', 'z']));
+    let known_zone = param(p, "TZID").is_some_and(|t| t.trim_matches('"').parse::<Tz>().is_ok());
+    !utc && !known_zone
+}
+
 fn parse_naive(s: &str) -> Option<NaiveDateTime> {
     NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M%S")
         .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M"))
@@ -201,6 +221,69 @@ fn detect_type(text: &str) -> Option<String> {
 }
 
 // ---------------------------------------------------------------------------
+// Horaires écrits dans la description
+// ---------------------------------------------------------------------------
+
+fn regex(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
+    cell.get_or_init(|| Regex::new(pattern).expect("expression régulière valide"))
+}
+
+/// Plages du type « 10h à 11h50 et 13h20 à 14h15 », « 8h-10h », « 13:30 - 15:00 ».
+/// Au moindre doute (plages qui se chevauchent, horaires par groupe), liste vide :
+/// mieux vaut l'horaire de l'agenda qu'une mauvaise correction.
+fn time_slots(desc: &str, start: DateTime<FixedOffset>) -> Vec<[u16; 2]> {
+    static RANGE: OnceLock<Regex> = OnceLock::new();
+    static DATE: OnceLock<Regex> = OnceLock::new();
+    static GROUP: OnceLock<Regex> = OnceLock::new();
+    const TIME: &str = r"(\d{1,2})\s*(?:h(?:eures?)?|h([0-5]\d)|:([0-5]\d))";
+    let range = regex(&RANGE, &format!(r"(?i)\b{TIME}\s*(?:à|a|jusqu['’]à|-|–|—|→|/)\s*{TIME}\b"));
+    let date = regex(&DATE, r"\b(\d{1,2})/(\d{1,2})(?:/\d{2,4})?\b");
+    let group = regex(&GROUP, r"(?i)\b(?:td|tp|gr?|groupe)\s*\d+\w*");
+
+    // Jour du cours, en heure locale comme à La Réunion.
+    let days = [start.date_naive(), (start.with_timezone(&Utc) + Duration::hours(4)).date_naive()];
+    let mut slots: Vec<[u16; 2]> = Vec::new();
+    let mut groups: Vec<String> = Vec::new();
+
+    for line in desc.lines().filter(|l| !is_export_noise(l)) {
+        // « le 12/01 de 10h à 12h » : ne concerne que ce jour-là.
+        let mut dates = date.captures_iter(line).filter_map(|c| Some((c[1].parse().ok()?, c[2].parse().ok()?))).peekable();
+        if dates.peek().is_some() && !dates.any(|(d, m): (u32, u32)| days.iter().any(|x| (x.day(), x.month()) == (d, m))) {
+            continue;
+        }
+        let mut previous_end = 0;
+        for found in range.captures_iter(line) {
+            let whole = found.get(0).expect("groupe 0");
+            let before = line[previous_end..whole.start()].to_lowercase();
+            previous_end = whole.end();
+            if ["au lieu d", "initialement", "et non", "annul", "sauf", "pause"].iter().any(|k| before.contains(k)) {
+                continue;
+            }
+            if let Some(g) = group.find_iter(&before).last() {
+                let g = g.as_str().split_whitespace().collect::<String>();
+                if !groups.contains(&g) {
+                    groups.push(g);
+                }
+            }
+            let minutes = |h: usize| -> Option<u16> {
+                let min = found.get(h + 1).or(found.get(h + 2)).map_or(Ok(0), |m| m.as_str().parse::<u16>()).ok()?;
+                Some(found[h].parse::<u16>().ok()? * 60 + min)
+            };
+            let (Some(from), Some(to)) = (minutes(1), minutes(4)) else { continue };
+            let plausible = from >= 6 * 60 && to <= 23 * 60 && to >= from + 15 && to - from <= 10 * 60;
+            if plausible && !slots.contains(&[from, to]) {
+                slots.push([from, to]);
+            }
+        }
+    }
+    slots.sort_unstable();
+    if groups.len() > 1 || slots.windows(2).any(|w| w[1][0] < w[0][1]) {
+        return Vec::new();
+    }
+    slots
+}
+
+// ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
 
@@ -240,6 +323,7 @@ END:VCALENDAR\r\n";
         assert_eq!(c.details, vec!["G1-TD1", "DUPONT Jean"]);
         assert_eq!(c.start.with_timezone(&Utc).to_rfc3339(), "2026-12-18T08:00:00+00:00");
         assert_eq!((c.end - c.start).num_minutes(), 120);
+        assert!(!c.floating && !courses[1].floating);
     }
 
     #[test]
@@ -252,6 +336,45 @@ END:VCALENDAR\r\n";
     #[test]
     fn unescapes_ical_sequences() {
         assert_eq!(unescape("a\\,b\\;c\\nd\\\\e"), "a,b;c\nd\\e");
+    }
+
+    fn slots(desc: &str) -> Vec<[u16; 2]> {
+        time_slots(desc, "2026-12-14T08:00:00+04:00".parse().unwrap())
+    }
+
+    #[test]
+    fn finds_written_time_slots() {
+        let expected = vec![[600, 710], [800, 855]];
+        for desc in [
+            "10h à 11h50 et 13h20 à 14h15",
+            "TP Réseaux\nDe 10H00 à 11H50\nPuis de 13h20 à 14h15\nDUPONT Jean",
+            "10h-11h50 / 13h20-14h15",
+            "10:00 - 11:50, 13:20 – 14:15",
+            "Le 14/12 : 13h20 à 14h15 et 10h à 11h50",
+        ] {
+            assert_eq!(slots(desc), expected, "{desc}");
+        }
+        assert_eq!(slots("8h à 10h"), vec![[480, 600]]);
+        assert_eq!(slots("8 heures à 10 heures"), vec![[480, 600]]);
+    }
+
+    #[test]
+    fn ignores_doubtful_times() {
+        for desc in [
+            "G1-TD1\nDUPONT Jean",
+            "Salle 10-12",
+            "Durée 2h",
+            "(Exporté le:01/12/2026 10:00-12:00)",
+            "Le 15/12 de 10h à 12h",
+            "TD1 : 10h à 12h, TD2 : 13h à 15h",
+            "10h à 12h et 11h à 13h",
+            "12h à 10h",
+            "25h à 26h",
+            "Pause de 11h50 à 13h20",
+        ] {
+            assert!(slots(desc).is_empty(), "{desc} → {:?}", slots(desc));
+        }
+        assert_eq!(slots("13h à 15h au lieu de 10h à 12h"), vec![[780, 900]]);
     }
 
     #[test]

@@ -75,6 +75,10 @@ pub struct Settings {
     pub hide_past: bool,
     pub show_weekend: bool,
     pub low_data: bool,
+    /// Applique les horaires écrits dans la description des cours.
+    pub fix_times: bool,
+    /// « local » (appareil) ou « reunion » (UTC+4).
+    pub timezone: String,
     /// `None` = suivre le réglage du système.
     pub animations: Option<bool>,
     /// Lien unique des versions 0.0.x, converti en agenda par `migrate`.
@@ -94,6 +98,8 @@ impl Default for Settings {
             hide_past: false,
             show_weekend: false,
             low_data: false,
+            fix_times: false,
+            timezone: "local".into(),
             animations: None,
             ics_url: None,
         }
@@ -121,6 +127,9 @@ impl Settings {
         self.ics_url = None;
         if self.theme != "light" {
             self.theme = "dark".into();
+        }
+        if self.timezone != "reunion" {
+            self.timezone = "local".into();
         }
         for cal in &mut self.calendars {
             if cal.id.trim().is_empty() {

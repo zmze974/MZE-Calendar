@@ -5,6 +5,7 @@
   "description": "Client d'emploi du temps universitaire (.ics / ADE) open source, rapide et hors-ligne.",
   "license": "MIT",
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "tauri": "tauri",
     "dev": "tauri dev",
     "build": "tauri build",

@@ -213,9 +213,18 @@
                 <input id="optShowWeekend" class="switch" type="checkbox" role="switch">
               </label>
               <label class="row">
+                <span class="row-text"><span>Corriger les horaires</span><small>Utilise les heures écrites dans la description, par exemple « 10h à 11h50 et 13h20 à 14h15 »</small></span>
+                <input id="optFixTimes" class="switch" type="checkbox" role="switch">
+              </label>
+              <label class="row">
                 <span class="row-text"><span>Animations</span><small id="animationsHint">Transitions et effets de l'interface</small></span>
                 <input id="optAnimations" class="switch" type="checkbox" role="switch" aria-describedby="animationsHint">
               </label>
+            </div>
+            <p id="timezoneLabel" class="group-hint">Fuseau horaire des cours</p>
+            <div class="card segmented" role="radiogroup" aria-labelledby="timezoneLabel">
+              <label><input type="radio" name="timezone" value="reunion"><span>La Réunion (UTC+4)</span></label>
+              <label><input type="radio" name="timezone" value="local"><span>Heure locale</span></label>
             </div>
           </section>
 
