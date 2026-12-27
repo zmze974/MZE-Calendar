@@ -1,60 +1,110 @@
 // Données factices utilisées UNIQUEMENT quand l'app est ouverte dans un
 // navigateur classique (sans Tauri), pour travailler sur l'UI rapidement.
+// Mêmes commandes et mêmes événements que le backend Rust.
 
-const KEY = "mze-mock-settings";
+const KEYS = { settings: "mze-mock-settings", cache: "mze-mock-cache", homework: "mze-mock-homework" };
+const listeners = new Set();
 
-function at(dayOffset, h, m = 0) {
+const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
+const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function at(weekOffset, dayOffset, h, m = 0) {
   const d = new Date();
-  const monday = new Date(d);
-  monday.setHours(0, 0, 0, 0);
-  monday.setDate(d.getDate() - ((d.getDay() + 6) % 7));
-  monday.setDate(monday.getDate() + dayOffset);
-  monday.setHours(h, m, 0, 0);
-  return monday.toISOString();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) + weekOffset * 7 + dayOffset);
+  d.setHours(h, m, 0, 0);
+  return d.toISOString();
 }
 
-function sampleCourses() {
+const MAIN_WEEK = [
+  [0, 8, 0, 10, 0, "R1.01 Initiation au développement", "CM", "Amphi A", ["DUPONT Jean"]],
+  [0, 10, 15, 12, 15, "R1.03 Architecture des ordinateurs", "TD", "Salle 204", ["G1-TD1", "MARTIN Claire"]],
+  [1, 9, 0, 12, 0, "SAÉ 1.01 Implémentation d'un besoin", "TP", "Labo info 3", ["G1-TP1a"]],
+  [1, 13, 30, 15, 30, "R3.10 Gestion d'un système de bases de données", "CM", "Amphi B", ["LEROY Paul"]],
+  [2, 13, 30, 15, 30, "Anglais", "TD", "Salle 112", ["SMITH Anna"]],
+  [3, 8, 0, 10, 0, "R1.06 Mathématiques discrètes", "CM", "Amphi B", ["BERNARD Luc"]],
+  [3, 9, 0, 11, 0, "R1.10 Introduction à la gestion des systèmes d'information et des organisations", "TD", "Bâtiment Sciences et Technologies — Salle polyvalente 3.14 (rez-de-chaussée)", ["G1-TD1", "LONGUENOM-DEPARTEMENTAL Marie-Christine"]],
+  [4, 14, 0, 17, 0, "R1.04 Systèmes d'exploitation", "TP", "Labo info 1", ["G1-TP1a", "PETIT Marc"]],
+];
+const FRIEND_WEEK = [
+  [0, 9, 0, 11, 0, "Droit constitutionnel", "CM", "Amphi Lacaussade", ["RIVIÈRE Anne"]],
+  [1, 14, 0, 16, 0, "Introduction à l'économie", "TD", "Salle D12", ["GR3"]],
+  [2, 8, 30, 10, 30, "Histoire des institutions", "CM", "Amphi 1", []],
+  [4, 10, 0, 12, 0, "Méthodologie", "TD", "Salle D05", ["GR3", "HOARAU Marc"]],
+];
+
+/** 12 semaines de cours, avec une journée type « aujourd'hui » pour l'agenda principal. */
+function sampleCourses(id) {
+  const friend = id !== "main" && !id.startsWith("main");
+  const base = friend ? FRIEND_WEEK : MAIN_WEEK;
   const today = (new Date().getDay() + 6) % 7;
-  const now = new Date();
-  const list = [
-    [0, 8, 0, 10, 0, "R1.01 Initiation au développement", "CM", "Amphi A", ["DUPONT Jean"]],
-    [0, 10, 15, 12, 15, "R1.03 Architecture des ordinateurs", "TD", "Salle 204", ["G1-TD1", "MARTIN Claire"]],
-    [1, 9, 0, 12, 0, "SAÉ 1.01 Implémentation d'un besoin", "TP", "Labo info 3", ["G1-TP1a"]],
-    [2, 13, 30, 15, 30, "Anglais", "TD", "Salle 112", ["SMITH Anna"]],
-    [3, 8, 0, 10, 0, "R1.06 Mathématiques discrètes", "CM", "Amphi B", ["BERNARD Luc"]],
-    [3, 9, 0, 11, 0, "R1.10 Introduction à la gestion des systèmes d'information et des organisations", "TD", "Bâtiment Sciences et Technologies — Salle polyvalente 3.14 (rez-de-chaussée)", ["G1-TD1", "LONGUENOM-DEPARTEMENTAL Marie-Christine"]],
-    [4, 14, 0, 17, 0, "R1.04 Systèmes d'exploitation", "TP", "Labo info 1", ["G1-TP1a", "PETIT Marc"]],
-  ];
-  // Aujourd'hui : une journée type sans chevauchement, avec un cours « en cours »
-  // pour visualiser l'indicateur temps réel.
-  for (let i = list.length - 1; i >= 0; i--) if (list[i][0] === today) list.splice(i, 1);
-  const h = now.getHours();
-  if (h >= 3) list.push([today, Math.max(0, h - 3), 0, Math.max(1, h - 1), 0, "R1.06 Mathématiques discrètes", "CM", "Amphi B", ["BERNARD Luc"]]);
-  list.push([today, Math.max(0, h - 1), 0, Math.min(23, h + 1), 0, "R1.01 Initiation au développement", "TD", "Salle 210", ["G1-TD1", "DUPONT Jean"]]);
-  list.push([today, Math.min(22, h + 2), 0, Math.min(23, h + 3), 30, "Communication professionnelle", null, "Salle 015", []]);
-  return list.map(([d, sh, sm, eh, em, subject, courseType, location, details], i) => ({
-    uid: `mock-${i}`, subject, courseType, location, details,
-    start: at(d, sh, sm), end: at(d, eh, em), allDay: false,
+  const h = new Date().getHours();
+  const list = [];
+  for (let w = -1; w <= 10; w++) {
+    for (const row of base) {
+      if (w === 0 && !friend && row[0] === today) continue;
+      list.push([w, ...row]);
+    }
+  }
+  if (!friend) {
+    if (h >= 3) list.push([0, today, Math.max(0, h - 3), 0, Math.max(1, h - 1), 0, "R1.06 Mathématiques discrètes", "CM", "Amphi B", ["BERNARD Luc"]]);
+    list.push([0, today, Math.max(0, h - 1), 0, Math.min(23, h + 1), 0, "R1.01 Initiation au développement", "TD", "Salle 210", ["G1-TD1", "DUPONT Jean"]]);
+    list.push([0, today, Math.min(22, h + 2), 0, Math.min(23, h + 3), 30, "Communication professionnelle", null, "Salle 015", []]);
+  } else {
+    list.push([0, today, Math.min(22, h + 1), 0, Math.min(23, h + 2), 30, "Introduction à l'économie", "CM", "Amphi 2", []]);
+  }
+  return list.map(([w, d, sh, sm, eh, em, subject, courseType, location, details], i) => ({
+    uid: `${id}-${i}`, subject, courseType, location, details,
+    start: at(w, d, sh, sm), end: at(w, d, eh, em), allDay: false,
   }));
 }
 
+function emit(payload) {
+  for (const cb of listeners) cb({ event: "sync-progress", payload });
+}
+
+export async function mockListen(event, cb) {
+  if (event === "sync-progress") listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
 export async function mockInvoke(cmd, args = {}) {
-  await new Promise((r) => setTimeout(r, 300));
-  const settings = JSON.parse(localStorage.getItem(KEY) ?? '{"icsUrl":null,"theme":"dark"}');
+  await sleep(120);
+  const settings = read(KEYS.settings, { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false });
+  // Ancien format de l'aperçu (un seul lien)
+  if (settings.icsUrl && !settings.calendars?.length) {
+    settings.calendars = [{ id: "main", name: "Mon emploi du temps", color: "#0A84FF", url: settings.icsUrl, visible: true }];
+    delete settings.icsUrl;
+  }
   switch (cmd) {
     case "load_settings": return settings;
-    case "save_settings": {
-      if (args.url != null) settings.icsUrl = args.url.trim();
-      if (args.theme != null) settings.theme = args.theme;
-      localStorage.setItem(KEY, JSON.stringify(settings));
-      return settings;
+    case "save_settings": write(KEYS.settings, args.settings); return args.settings;
+    case "load_cached_schedule": return read(KEYS.cache, { calendars: {} });
+    case "sync_calendar": {
+      const { id, url = "" } = args;
+      emit({ id, step: "connect", received: 0 });
+      await sleep(350);
+      if (!/^(https?|webcal):\/\//i.test(url.trim())) throw "Lien invalide : ce n'est pas une adresse web.";
+      if (window.__mockOffline) throw "Serveur inaccessible : vérifiez votre connexion internet.\nDétail technique : simulation";
+      if (/fail|erreur/i.test(url)) throw "Lien introuvable (404) : vérifiez l'URL ou régénérez-la.";
+      const total = 480_000;
+      for (let r = 0; r <= total; r += 96_000) { emit({ id, step: "download", received: r, total }); await sleep(180); }
+      emit({ id, step: "parse", received: 0 });
+      await sleep(250);
+      emit({ id, step: "save", received: 0 });
+      await sleep(150);
+      const entry = { fetchedAt: new Date().toISOString(), sourceUrl: url, courses: sampleCourses(id) };
+      const cache = read(KEYS.cache, { calendars: {} });
+      cache.calendars[id] = entry;
+      write(KEYS.cache, cache);
+      return entry;
     }
-    case "load_cached_schedule":
-    case "fetch_schedule":
-      if (cmd === "fetch_schedule" && !/^(https?|webcal):\/\//i.test(args.url?.trim() ?? "")) {
-        throw "Lien invalide : ce n'est pas une adresse web.";
-      }
-      return { fetchedAt: new Date().toISOString(), sourceUrl: args.url ?? "", courses: sampleCourses() };
+    case "open_link": window.open(args.url, "_blank", "noopener"); return null;
+    case "export_ics": window.__lastExport = args.content; return true;
+    case "load_homework": return read(KEYS.homework, []);
+    case "save_homework": write(KEYS.homework, args.items); return null;
+    case "reset_data": for (const k of Object.values(KEYS)) localStorage.removeItem(k); return null;
     default: throw `Commande inconnue : ${cmd}`;
   }
 }

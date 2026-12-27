@@ -1,36 +1,75 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
-import { mockInvoke } from "./mock.js";
+import { mockInvoke, mockListen } from "./mock.js";
+import { buildIcs } from "./ics-export.js";
 
-const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke; // mock = aperçu navigateur
+// Hors Tauri (navigateur classique), mock.js fournit des données factices.
+const invoke = window.__TAURI__?.core?.invoke ?? mockInvoke;
+const listen = window.__TAURI__?.event?.listen ?? mockListen;
 
-const STALE_MS = 30 * 60 * 1000;
 const DAY_MS = 86_400_000;
+const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
+const STALE_LOW_DATA_MS = 3 * 3_600_000; // mode bas débit
+const STALE_CELLULAR_MS = 24 * 3_600_000; // mode bas débit sur données mobiles
+const RETRY_MS = 5 * 60_000;             // délai minimal après un échec
+const SEARCH_DAYS = 90;
+const RECENT_KEY = "mze-recent-searches";
+const RECENT_MAX = 5;
+const VIEW_KEY = "mze-schedule-view";
+const DESKTOP = matchMedia("(min-width: 900px)"); // même seuil que styles.css
+const LONG_PRESS_MS = 550;
 
+const CAL_COLORS = [
+  ["#0A84FF", "Bleu"], ["#FF453A", "Rouge"], ["#30D158", "Vert"], ["#FF9F0A", "Orange"],
+  ["#BF5AF2", "Violet"], ["#FF375F", "Rose"], ["#64D2FF", "Cyan"], ["#FFD60A", "Jaune"],
+];
+
+const OLD_DATA_MS = 12 * 3_600_000;      // au-delà : « données anciennes »
+const MOTION_KEY = "mze-motion";
+const SYSTEM_REDUCED = matchMedia("(prefers-reduced-motion: reduce)");
+/** Vrai si les animations sont coupées, par le système ou dans les réglages (classe posée par applyMotion). */
+const reducedMotion = () => document.documentElement.classList.contains("no-motion");
+/** Applique un changement d'affichage en fondu, ou directement si les animations sont coupées. */
+function crossfade(fn) {
+  if (reducedMotion() || !document.startViewTransition) { fn(); return; }
+  // `ready` est rejetée quand un nouveau fondu remplace celui-ci : sans conséquence.
+  document.startViewTransition(() => { fn(); }).ready.catch(() => {});
+}
 const $ = (id) => document.getElementById(id);
-const els = {
-  onboarding: $("onboarding"), onboardingForm: $("onboardingForm"), onboardingUrl: $("onboardingUrl"),
-  onboardingError: $("onboardingError"), onboardingSubmit: $("onboardingSubmit"),
-  app: $("app"), monthLabel: $("monthLabel"), dayTitle: $("dayTitle"), weekDays: $("weekDays"),
-  syncStatus: $("syncStatus"), todayBtn: $("todayBtn"), refreshBtn: $("refreshBtn"),
-  settingsBtn: $("settingsBtn"), prevWeek: $("prevWeek"), nextWeek: $("nextWeek"),
-  dayView: $("dayView"), ptr: $("ptr"), settings: $("settings"), urlForm: $("urlForm"),
-  settingsUrl: $("settingsUrl"), settingsError: $("settingsError"), settingsSave: $("settingsSave"),
-  lastSync: $("lastSync"), toast: $("toast"),
-  splash: $("splash"), helpBtn: $("helpBtn"), help: $("help"),
-};
+const els = Object.fromEntries([
+  "splash", "onboarding", "onboardingForm", "onboardingUrl", "onboardingError", "onboardingSubmit", "helpBtn", "help",
+  "app", "viewSchedule", "viewHomework", "viewCampus", "viewSettings", "campusName", "campusTitle", "campusView", "settingsTitle",
+ "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn",
+  "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
+  "hwView", "hwCount", "hwTitle", "hwBadge",
+  "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
+  "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
+  "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
+  "confirmDialog", "confirmTitle", "confirmText", "confirmOk",
+  "syncProgress", "syncBar", "syncLabel", "toast", "announcer",
+].map((id) => [id, $(id)]));
 
 const state = {
-  settings: { icsUrl: null, theme: "dark" },
-  cache: null,
+  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null },
+  offline: !navigator.onLine,
+  cache: { calendars: {} },
+  courses: [],          // cours des agendas visibles, triés
   byDay: new Map(),
+  byKey: new Map(),
+  homework: [],
   selected: startOfDay(new Date()),
+  tab: "schedule",
+  mode: "week",         // emploi du temps sur grand écran : "week" | "day"
+  campus: { items: [] },
+  campusFilter: "event",
   syncing: false,
-  error: null,
+  errors: new Map(),    // id d'agenda → message
   lastAttempt: 0,
+  sheetCourse: null,
+  editing: null,        // agenda en cours de modification (null = nouveau)
 };
 
 // ---------------------------------------------------------------------------
-// Dates
+// Dates & textes
 // ---------------------------------------------------------------------------
 
 function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
@@ -43,7 +82,9 @@ const fmtTime = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-d
 const fmtDow = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
 const fmtTitle = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+const fmtMonthName = new Intl.DateTimeFormat("fr-FR", { month: "long" });
 const fmtShortDate = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit" });
+const fmtDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
 
 function fmtSync(date) {
   if (!date) return "—";
@@ -56,6 +97,20 @@ function fmtDuration(ms) {
   const h = Math.floor(min / 60), m = min % 60;
   return h ? `${h} h${m ? ` ${String(m).padStart(2, "0")}` : ""}` : `${m} min`;
 }
+
+/** « aujourd'hui à 14:00 », « demain à 08:00 », « lun. 12 janv. à 10:15 » */
+function fmtWhen(d) {
+  const today = startOfDay(new Date());
+  const prefix = sameDay(d, today) ? "aujourd'hui" : sameDay(d, addDays(today, 1)) ? "demain" : fmtDay.format(d);
+  return `${prefix} à ${fmtTime.format(d)}`;
+}
+
+const plural = (n, word) => `${n} ${word}${n > 1 ? "s" : ""}`;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+/** Minuscules sans accents, pour la recherche et la comparaison des matières. */
+const norm = (s) => String(s ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+const subjectKey = (s) => norm(s).replace(/\b(cm|td|tp|ds)\d*\b/g, "").replace(/[^\p{L}\p{N}]/gu, "");
+const uid = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 // ---------------------------------------------------------------------------
 // Couleurs déterministes par matière
@@ -76,56 +131,184 @@ function subjectColor(subject) {
 // Données
 // ---------------------------------------------------------------------------
 
-function setCache(cache) {
-  state.cache = cache;
-  state.byDay = new Map();
-  for (const c of cache?.courses ?? []) {
-    const course = { ...c, s: new Date(c.start), e: new Date(c.end) };
-    const key = dayKey(course.s);
-    if (!state.byDay.has(key)) state.byDay.set(key, []);
-    state.byDay.get(key).push(course);
+const visibleCals = () => state.settings.calendars.filter((c) => c.visible);
+const multi = () => visibleCals().length > 1;
+const cacheOf = (id) => state.cache.calendars?.[id];
+const hasCachedData = () => visibleCals().some((c) => cacheOf(c.id));
+/** Couleur d'un cours : celle de l'agenda s'il y en a plusieurs, sinon celle de la matière. */
+const courseColor = (c) => (multi() ? c.cal.color : subjectColor(c.subject));
+
+let searchIndex = null;
+let dueMemo = new Map();
+
+function rebuild() {
+  const list = [];
+  for (const cal of visibleCals()) {
+    for (const c of cacheOf(cal.id)?.courses ?? []) {
+      list.push({ ...c, s: new Date(c.start), e: new Date(c.end), cal, key: `${cal.id}|${c.uid}|${c.start}` });
+    }
   }
-  for (const list of state.byDay.values()) list.sort((a, b) => a.s - b.s);
+  list.sort((a, b) => a.s - b.s || a.e - b.e);
+  state.courses = list;
+  state.byDay = new Map();
+  state.byKey = new Map();
+  for (const c of list) {
+    const k = dayKey(c.s);
+    if (!state.byDay.has(k)) state.byDay.set(k, []);
+    state.byDay.get(k).push(c);
+    state.byKey.set(c.key, c);
+  }
+  searchIndex = null;
+  dueMemo = new Map();
 }
 
-const fetchedAt = () => (state.cache ? new Date(state.cache.fetchedAt) : null);
-const isStale = () => !state.cache || Date.now() - fetchedAt() > STALE_MS;
-// Après un échec, on attend 5 min avant de retenter automatiquement.
-const shouldAutoRefresh = () => isStale() && Date.now() - state.lastAttempt > 5 * 60_000;
+/** Date de la plus ancienne synchronisation parmi les agendas visibles. */
+function oldestFetch() {
+  let oldest = null;
+  for (const cal of visibleCals()) {
+    const at = cacheOf(cal.id)?.fetchedAt;
+    if (at && (!oldest || new Date(at) < oldest)) oldest = new Date(at);
+  }
+  return oldest;
+}
 
-async function refresh({ manual = false } = {}) {
-  const url = state.settings.icsUrl;
-  if (!url || state.syncing) return;
+// ---------------------------------------------------------------------------
+// Synchronisation (+ barre de progression)
+// ---------------------------------------------------------------------------
+
+const onCellular = () => {
+  const c = navigator.connection;
+  return !!c && (c.type === "cellular" || c.saveData === true);
+};
+
+function staleLimit() {
+  if (!state.settings.lowData) return STALE_MS;
+  return onCellular() ? STALE_CELLULAR_MS : STALE_LOW_DATA_MS;
+}
+
+function shouldAutoRefresh() {
+  if (state.syncing || Date.now() - state.lastAttempt < RETRY_MS) return false;
+  const limit = staleLimit();
+  return visibleCals().some((cal) => {
+    const at = cacheOf(cal.id)?.fetchedAt;
+    return !at || Date.now() - new Date(at) > limit;
+  });
+}
+
+const progress = (() => {
+  const STEPS = {
+    connect: ["Connexion…", 0.06],
+    download: ["Téléchargement…", 0.15],
+    parse: ["Analyse des cours…", 0.84],
+    save: ["Mise à jour du cache…", 0.93],
+  };
+  let n = 1, index = 0, name = "", hideTimer = 0;
+
+  function set(fraction, label) {
+    const total = Math.min(0.97, (index + fraction) / n);
+    els.syncBar.style.transform = `scaleX(${total.toFixed(3)})`;
+    els.syncProgress.setAttribute("aria-valuenow", Math.round(total * 100));
+    if (label) {
+      const text = n > 1 ? `${label} ${name} (${index + 1}/${n})` : label;
+      els.syncLabel.textContent = text;
+      els.syncProgress.setAttribute("aria-valuetext", text);
+    }
+  }
+
+  return {
+    start(count) {
+      clearTimeout(hideTimer);
+      n = Math.max(1, count); index = 0;
+      els.syncProgress.className = "sync-progress";
+      els.syncProgress.hidden = false;
+      els.syncBar.style.transition = "none";
+      els.syncBar.style.transform = "scaleX(0)";
+      void els.syncBar.offsetWidth; // repart de zéro sans animation
+      els.syncBar.style.transition = "";
+    },
+    begin(i, cal) { index = i; name = cal.name; set(0.02, STEPS.connect[0]); },
+    step({ step, received = 0, total = null }) {
+      const s = STEPS[step];
+      if (!s) return;
+      let f = s[1];
+      if (step === "download" && received > 0) {
+        // Total connu : progression réelle ; sinon progression qui ralentit (jamais bloquée).
+        f = total ? 0.15 + 0.65 * Math.min(1, received / total) : 0.15 + 0.6 * (1 - Math.exp(-received / 400_000));
+      }
+      const kb = received > 0 && step === "download" ? ` ${Math.round(received / 1024)} Ko` : "";
+      set(f, s[0].replace("…", `${kb}…`));
+    },
+    finish(failed) {
+      // Fin de barre accélérée (ease-in), puis fondu.
+      els.syncProgress.classList.add(failed ? "failed" : "done");
+      els.syncBar.style.transform = "scaleX(1)";
+      els.syncProgress.setAttribute("aria-valuenow", 100);
+      els.syncLabel.textContent = failed ? "Échec de la synchronisation" : "Terminé";
+      hideTimer = setTimeout(() => {
+        els.syncProgress.classList.add("leaving");
+        hideTimer = setTimeout(() => { els.syncProgress.hidden = true; }, reducedMotion() ? 0 : 300);
+      }, failed ? 900 : 350);
+    },
+  };
+})();
+
+/** Synchronise les agendas donnés, un par un. Retourne la liste des échecs. */
+async function syncCalendars(cals) {
   state.syncing = true;
   state.lastAttempt = Date.now();
+  progress.start(cals.length);
   renderStatus();
-  try {
-    setCache(await invoke("fetch_schedule", { url }));
-    state.error = null;
-    render();
-    if (manual) toast("Emploi du temps à jour");
-  } catch (err) {
-    // Règle d'or : le cache reste intact côté Rust, on garde l'affichage.
-    state.error = String(err);
-    if (manual) toast(state.error);
-    if (!state.cache) renderDay();
-  } finally {
-    state.syncing = false;
-    renderStatus();
+  if (!hasCachedData()) renderDay(); // squelettes
+  const failures = [];
+  for (const [i, cal] of cals.entries()) {
+    progress.begin(i, cal);
+    try {
+      state.cache.calendars[cal.id] = await invoke("sync_calendar", { id: cal.id, url: cal.url });
+      state.errors.delete(cal.id);
+      state.offline = false; // un téléchargement réussi prouve que le réseau marche
+    } catch (err) {
+      // Règle d'or : le cache de cet agenda reste intact côté Rust.
+      state.errors.set(cal.id, String(err));
+      failures.push([cal, String(err)]);
+    }
+  }
+  state.syncing = false;
+  progress.finish(failures.length === cals.length);
+  return failures;
+}
+
+async function refresh({ manual = false } = {}) {
+  if (state.syncing) return;
+  // En mode bas débit, on ne télécharge que les agendas affichés.
+  const cals = state.settings.lowData ? visibleCals() : state.settings.calendars;
+  if (!cals.length) return;
+  const failures = await syncCalendars(cals);
+  rebuild();
+  render();
+  if (failures.length) {
+    const [cal, err] = failures[0];
+    if (manual) toast(cals.length > 1 ? `${cal.name} : ${err}` : err);
+    else announce("Synchronisation impossible, emploi du temps hors ligne affiché.");
+  } else if (manual) {
+    toast("Emploi du temps à jour");
   }
 }
 
 // ---------------------------------------------------------------------------
-// Rendu
+// Rendu : emploi du temps
 // ---------------------------------------------------------------------------
 
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-const ICON_PIN = '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
-const ICON_USER = '<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
-const ICON_EMPTY = '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/></svg>';
+const ICON_PIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.1-7-11a7 7 0 0 1 14 0c0 4.9-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+const ICON_USER = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
+const ICON_EMPTY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/></svg>';
+const ICON_HW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>';
+const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></svg>';
+const ICON_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
 
 function visibleDays(monday) {
+  if (state.settings.showWeekend) return [0, 1, 2, 3, 4, 5, 6].map((i) => addDays(monday, i));
   const days = [0, 1, 2, 3, 4].map((i) => addDays(monday, i));
   for (const i of [5, 6]) {
     const d = addDays(monday, i);
@@ -137,95 +320,321 @@ function visibleDays(monday) {
 function renderWeek() {
   const today = new Date();
   els.weekDays.innerHTML = visibleDays(startOfWeek(state.selected)).map((d) => {
-    const cls = ["day-btn", sameDay(d, state.selected) && "selected", sameDay(d, today) && "today"].filter(Boolean).join(" ");
-    const has = state.byDay.has(dayKey(d));
-    return `<button type="button" class="${cls}" data-day="${d.getTime()}" aria-pressed="${sameDay(d, state.selected)}"
-              aria-label="${esc(fmtTitle.format(d))}">
-              <span class="dow">${esc(fmtDow.format(d).replace(".", ""))}</span>
-              <span class="num">${d.getDate()}</span>
-              <span class="dot${has ? "" : " empty"}"></span>
+    const selected = sameDay(d, state.selected);
+    const isToday = sameDay(d, today);
+    const count = state.byDay.get(dayKey(d))?.length ?? 0;
+    const cls = ["day-btn", selected && "selected", isToday && "today"].filter(Boolean).join(" ");
+    return `<button type="button" class="${cls}" data-day="${d.getTime()}" aria-pressed="${selected}"${isToday ? ' aria-current="date"' : ""}
+              aria-label="${esc(`${fmtTitle.format(d)}, ${count ? `${count} cours` : "aucun cours"}`)}">
+              <span class="dow" aria-hidden="true">${esc(fmtDow.format(d).replace(".", ""))}</span>
+              <span class="num" aria-hidden="true">${d.getDate()}</span>
+              <span class="dot${count ? "" : " empty"}" aria-hidden="true"></span>
             </button>`;
   }).join("");
   els.monthLabel.textContent = fmtMonth.format(state.selected);
   els.dayTitle.textContent = sameDay(state.selected, today) ? "Aujourd'hui" : fmtTitle.format(state.selected);
   els.todayBtn.hidden = sameDay(state.selected, today);
+  els.viewSchedule.classList.toggle("week-mode", weekMode());
+  if (weekMode()) {
+    const monday = startOfWeek(state.selected);
+    els.dayTitle.textContent = weekRange(visibleDays(monday));
+    els.todayBtn.hidden = sameDay(monday, startOfWeek(today));
+  }
 }
 
-function courseCard(c, now, overlapping = false) {
+/** Vue semaine en grille : seulement sur grand écran. */
+const weekMode = () => DESKTOP.matches && state.mode === "week";
+
+function weekRange(days) {
+  const a = days[0], b = days.at(-1);
+  return a.getMonth() === b.getMonth()
+    ? `${a.getDate()} – ${b.getDate()} ${fmtMonthName.format(b)}`
+    : `${a.getDate()} ${fmtMonthName.format(a)} – ${b.getDate()} ${fmtMonthName.format(b)}`;
+}
+
+/** Devoirs non faits rattachés à un cours (par sa clé). */
+function homeworkByCourse() {
+  const map = new Map();
+  for (const h of state.homework) {
+    if (h.done) continue;
+    const due = dueCourse(h);
+    if (due) map.set(due.key, (map.get(due.key) ?? 0) + 1);
+  }
+  return map;
+}
+
+function courseLabel(c, now, hwCount) {
+  const parts = [c.allDay ? "Toute la journée" : `De ${fmtTime.format(c.s)} à ${fmtTime.format(c.e)}`, c.subject];
+  if (c.courseType) parts.push(c.courseType);
+  if (c.location) parts.push(`salle ${c.location}`);
+  if (c.details?.length) parts.push(c.details.join(", "));
+  if (multi()) parts.push(`agenda ${c.cal.name}`);
+  if (now >= c.s && now < c.e) parts.push(`en cours, fin dans ${fmtDuration(c.e - now)}`);
+  else if (now >= c.e) parts.push("terminé");
+  if (hwCount) parts.push(plural(hwCount, "devoir"));
+  return parts.join(", ");
+}
+
+function courseCard(c, now, overlapping, hwCount) {
   const isNow = now >= c.s && now < c.e;
   const isPast = now >= c.e;
-  const details = c.details?.length ? `<p class="meta">${ICON_USER}<span>${esc(c.details.join(" · "))}</span></p>` : "";
-  const location = c.location ? `<p class="meta">${ICON_PIN}<span>${esc(c.location)}</span></p>` : "";
+  const details = c.details?.length ? `<span class="meta">${ICON_USER}<span>${esc(c.details.join(" · "))}</span></span>` : "";
+  const location = c.location ? `<span class="meta">${ICON_PIN}<span>${esc(c.location)}</span></span>` : "";
   const tag = c.courseType ? `<span class="tag">${esc(c.courseType)}</span>` : "";
+  const calChip = multi() ? `<span class="cal-chip">${esc(c.cal.name)}</span>` : "";
+  const hw = hwCount ? `<span class="hw-flag">${ICON_HW}${plural(hwCount, "devoir")}</span>` : "";
   let live = "";
   if (isNow) {
     const pct = Math.min(100, Math.max(0, ((now - c.s) / (c.e - c.s)) * 100));
-    live = `<div class="now-badge"><span>En cours · fin dans ${fmtDuration(c.e - now)}</span>
-              <span class="progress"><i style="width:${pct.toFixed(1)}%"></i></span></div>`;
+    live = `<span class="now-badge"><span>En cours · fin dans ${fmtDuration(c.e - now)}</span>
+              <span class="progress"><i style="width:${pct.toFixed(1)}%"></i></span></span>`;
   }
-  return `<article class="card course${isNow ? " now" : ""}${isPast ? " past" : ""}${overlapping ? " overlapping" : ""}" style="--c:${subjectColor(c.subject)}">
-    <div class="course-time">
+  return `<button type="button" class="card course${isNow ? " now" : ""}${isPast ? " past" : ""}${overlapping ? " overlapping" : ""}"
+            data-key="${esc(c.key)}" style="--c:${courseColor(c)}" aria-label="${esc(courseLabel(c, now, hwCount))}">
+    <span class="course-time" aria-hidden="true">
       ${c.allDay ? '<span class="start">Journée</span>' : `<span class="start">${fmtTime.format(c.s)}</span><span class="end">${fmtTime.format(c.e)}</span>`}
-    </div>
-    <div class="course-bar"></div>
-    <div class="course-body">
-      <div class="course-head"><h3>${esc(c.subject)}</h3>${tag}</div>
-      ${location}${details}${live}
-    </div>
-  </article>`;
+    </span>
+    <span class="course-bar" aria-hidden="true"></span>
+    <span class="course-body" aria-hidden="true">
+      <span class="course-head"><span class="course-title">${esc(c.subject)}</span>${tag}</span>
+      ${location}${details}${calChip || hw ? `<span class="chips">${calChip}${hw}</span>` : ""}${live}
+    </span>
+  </button>`;
 }
 
+const skeletons = (n) => Array.from({ length: n }, () =>
+  '<div class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b><b></b></span></div>').join("");
+
+/** Répartit les cours qui se chevauchent en colonnes côte à côte. */
+function assignLanes(courses) {
+  const placed = [];
+  let group = [], groupEnd = 0;
+  const close = () => {
+    const lanes = Math.max(1, ...group.map((p) => p.lane + 1));
+    for (const p of group) p.lanes = lanes;
+    group = [];
+    groupEnd = 0;
+  };
+  for (const c of courses) {
+    if (c.s >= groupEnd) close();
+    const busy = new Set(group.filter((p) => p.c.e > c.s).map((p) => p.lane));
+    let lane = 0;
+    while (busy.has(lane)) lane++;
+    const p = { c, lane, lanes: 1 };
+    group.push(p);
+    placed.push(p);
+    groupEnd = Math.max(groupEnd, c.e.getTime());
+  }
+  close();
+  return placed;
+}
+
+function weekEvent(c, now, hwCount, { style = "", cls = "" } = {}) {
+  const isNow = now >= c.s && now < c.e;
+  const time = c.allDay ? "" : `<span class="wk-time">${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}${c.courseType ? ` · ${esc(c.courseType)}` : ""}</span>`;
+  return `<button type="button" class="wk-event${cls}${isNow ? " now" : ""}${now >= c.e ? " past" : ""}" data-key="${esc(c.key)}"
+    style="--c:${courseColor(c)};${style}" title="${esc(courseText(c))}" aria-label="${esc(courseLabel(c, now, hwCount))}">
+    ${time}<span class="wk-title">${esc(c.subject)}</span>
+    ${hwCount ? `<span class="wk-meta wk-hw">${plural(hwCount, "devoir")}</span>` : ""}
+    ${c.location ? `<span class="wk-meta">${esc(c.location)}</span>` : ""}
+    ${c.details?.length ? `<span class="wk-meta">${esc(c.details.join(" · "))}</span>` : ""}
+    ${multi() ? `<span class="wk-meta wk-cal">${esc(c.cal.name)}</span>` : ""}
+  </button>`;
+}
+
+function weekGrid() {
+  const now = new Date();
+  const days = visibleDays(startOfWeek(state.selected));
+  const hwMap = homeworkByCourse();
+  const hidden = (c) => state.settings.hidePast && sameDay(c.s, now) && c.e <= now;
+  const perDay = days.map((d) => (state.byDay.get(dayKey(d)) ?? []).filter((c) => !hidden(c)));
+  const timed = perDay.flat().filter((c) => !c.allDay);
+  const anyAllDay = perDay.some((list) => list.some((c) => c.allDay));
+
+  // Minutes depuis minuit ; un cours qui dépasse minuit s'arrête en bas de la colonne.
+  const mins = (d) => d.getHours() * 60 + d.getMinutes();
+  const endMins = (c) => (sameDay(c.s, c.e) ? mins(c.e) : 1440);
+  const from = Math.floor(Math.min(480, ...timed.map((c) => mins(c.s))) / 60);
+  const to = Math.ceil(Math.max(1080, ...timed.map(endMins)) / 60);
+  const span = (to - from) * 60;
+  const pct = (m) => ((m - from * 60) / span * 100).toFixed(3);
+
+  const hours = Array.from({ length: to - from }, (_, i) =>
+    `<span style="top:${pct((from + i) * 60)}%">${String(from + i).padStart(2, "0")}:00</span>`).join("");
+
+  const heads = days.map((d) => {
+    const isToday = sameDay(d, now);
+    const n = state.byDay.get(dayKey(d))?.length ?? 0;
+    const label = `${fmtTitle.format(d)}, ${n ? `${n} cours` : "aucun cours"}, ouvrir la vue jour`;
+    return `<button type="button" class="wk-head${isToday ? " today" : ""}" data-open-day="${d.getTime()}"${isToday ? ' aria-current="date"' : ""} aria-label="${esc(label)}">
+      <span>${esc(fmtDow.format(d).replace(".", ""))}</span><strong>${d.getDate()}</strong></button>`;
+  }).join("");
+
+  const allDay = !anyAllDay ? "" : `<span class="wk-corner">Journée</span>` + perDay.map((list) =>
+    `<div class="wk-allday">${list.filter((c) => c.allDay).map((c) => weekEvent(c, now, hwMap.get(c.key) ?? 0, { cls: " all-day" })).join("")}</div>`).join("");
+
+  const cols = days.map((d, i) => {
+    const events = assignLanes(perDay[i].filter((c) => !c.allDay)).map(({ c, lane, lanes }) => {
+      const top = mins(c.s);
+      const height = (Math.max(30, endMins(c) - top) / span * 100).toFixed(3);
+      const style = `top:${pct(top)}%;height:calc(${height}% - 3px);left:calc(${lane / lanes * 100}% + 3px);width:calc(${100 / lanes}% - 6px)`;
+      return weekEvent(c, now, hwMap.get(c.key) ?? 0, { style });
+    }).join("");
+    const isToday = sameDay(d, now);
+    const m = mins(now);
+    const line = isToday && m >= from * 60 && m <= to * 60 ? `<i class="wk-now" style="top:${pct(m)}%" aria-hidden="true"></i>` : "";
+    return `<div class="wk-col${isToday ? " today" : ""}" role="group" aria-label="${esc(fmtTitle.format(d))}">${events}${line}</div>`;
+  }).join("");
+
+  const empty = timed.length || anyAllDay ? "" : '<p class="wk-empty">Aucun cours cette semaine</p>';
+  return `<div class="wk" style="--days:${days.length};--hours:${to - from}">
+    <span class="wk-corner"></span>${heads}${allDay}<div class="wk-hours" aria-hidden="true">${hours}</div>${cols}${empty}</div>`;
+}
+
+/** Redessine les cours sans faire perdre le focus clavier. */
 function renderDay() {
-  const courses = state.byDay.get(dayKey(state.selected)) ?? [];
+  const key = els.dayView.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  drawDay();
+  if (key) els.dayView.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+}
+
+function drawDay() {
+  const view = els.dayView;
+  const loading = !hasCachedData() && state.syncing;
+  view.setAttribute("aria-busy", String(loading));
+  if (loading) { view.innerHTML = skeletons(3); return; }
+
+  if (weekMode() && hasCachedData()) { view.innerHTML = weekGrid(); return; }
+
+  const all = state.byDay.get(dayKey(state.selected)) ?? [];
+  const now = new Date();
+  let courses = all;
+  let hidden = 0;
+  if (state.settings.hidePast && sameDay(state.selected, now)) {
+    courses = all.filter((c) => c.e > now);
+    hidden = all.length - courses.length;
+  }
+  const hiddenNote = hidden ? `<p class="gap">${hidden} cours terminé${hidden > 1 ? "s masqués" : " masqué"}</p>` : "";
+
   if (!courses.length) {
-    const msg = !state.cache && state.error
-      ? `<strong>Impossible de charger l'emploi du temps</strong><span>${esc(state.error)}</span>`
-      : !state.cache
-        ? "<strong>Chargement…</strong>"
-        : "<strong>Aucun cours</strong><span>Profite de ta journée.</span>";
-    els.dayView.innerHTML = `<div class="empty-state">${ICON_EMPTY}${msg}</div>`;
+    let msg;
+    if (!state.settings.calendars.some((c) => c.visible)) {
+      msg = "<strong>Tous les agendas sont masqués</strong><span>Réaffiche-les dans les réglages.</span>";
+    } else if (!hasCachedData()) {
+      const err = [...state.errors.values()][0];
+      msg = err ? `<strong>Impossible de charger l'emploi du temps</strong><span>${esc(err)}</span>` : "<strong>Aucune donnée pour l'instant</strong>";
+    } else if (hidden) {
+      msg = "<strong>Journée terminée</strong><span>Tous les cours d'aujourd'hui sont passés.</span>";
+    } else {
+      msg = "<strong>Aucun cours</strong><span>Profite de ta journée.</span>";
+    }
+    view.innerHTML = `${hiddenNote}<div class="empty-state">${ICON_EMPTY}${msg}</div>`;
     return;
   }
-  const now = new Date();
-  const parts = [];
+
+  const hwMap = homeworkByCourse();
+  const parts = [hiddenNote];
   let lastEnd = null; // fin la plus tardive vue jusqu'ici (gère 3 cours qui se chevauchent)
   for (const c of courses) {
     const overlapping = lastEnd !== null && c.s < lastEnd;
     if (overlapping) parts.push('<p class="gap overlap">En même temps que le cours précédent</p>');
     else if (lastEnd !== null && c.s - lastEnd >= 15 * 60000) parts.push(`<p class="gap">Pause · ${fmtDuration(c.s - lastEnd)}</p>`);
-    parts.push(courseCard(c, now, overlapping));
+    parts.push(courseCard(c, now, overlapping, hwMap.get(c.key) ?? 0));
     if (lastEnd === null || c.e > lastEnd) lastEnd = c.e;
   }
-  els.dayView.innerHTML = parts.join("");
+  view.innerHTML = parts.join("");
+}
+
+const ICON_SYNC = '<svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>';
+/** Échec dû au réseau (serveur injoignable), et non au lien lui-même. */
+const isNetworkError = (msg) => /^(Serveur (trop lent|introuvable|inaccessible)|Erreur réseau)/.test(msg ?? "");
+
+/** État de la synchronisation d'une liste d'agendas : genre (couleur), texte complet, mot court. */
+function syncState(cals) {
+  const at = oldestFetch();
+  const failed = cals.filter((c) => state.errors.has(c.id));
+  if (state.syncing) return { kind: "syncing", text: "Actualisation…", short: "Actualisation…" };
+  if (state.offline || (failed.length && failed.length === cals.length && failed.every((c) => isNetworkError(state.errors.get(c.id))))) {
+    return { kind: "offline", text: at ? `Hors ligne · données de ${fmtSync(at)}` : "Hors ligne", short: "Hors ligne" };
+  }
+  if (failed.length) {
+    const what = failed.length > 1 ? `${failed.length} agendas non mis à jour` : `« ${failed[0].name} » non mis à jour`;
+    return { kind: "error", text: what, short: failed.length > 1 ? `Erreur sur ${failed.length} agendas` : "Erreur sur un agenda" };
+  }
+  if (!at) return { kind: "none", text: "", short: "—" };
+  if (Date.now() - at > OLD_DATA_MS) {
+    return { kind: "old", text: "Données anciennes — actualise dès que possible", short: "En ligne · données anciennes" };
+  }
+  return { kind: "ok", text: `À jour · ${fmtSync(at)}`, short: "En ligne" };
 }
 
 function renderStatus() {
-  els.refreshBtn.classList.toggle("spinning", state.syncing);
   els.refreshBtn.disabled = state.syncing;
-  const s = els.syncStatus;
-  s.classList.remove("offline");
-  s.title = "";
-  if (state.syncing) {
-    s.textContent = "Synchronisation…";
-  } else if (state.error && state.cache) {
-    s.classList.add("offline");
-    s.textContent = `Hors ligne — dernière maj : ${fmtSync(fetchedAt())}`;
-    s.title = state.error;
-  } else if (state.cache) {
-    s.textContent = `Mis à jour à ${fmtSync(fetchedAt())}`;
-  } else {
-    s.textContent = "";
-  }
-  els.lastSync.textContent = fmtSync(fetchedAt());
+  els.refreshBtn.classList.toggle("syncing", state.syncing);
+  const paint = (el, { kind, text }, title = "") => {
+    el.className = `status is-${kind}`;
+    el.innerHTML = text ? `${kind === "syncing" ? ICON_SYNC : "<i></i>"}<span>${esc(text)}</span>` : "";
+    el.title = title;
+  };
+  const visible = syncState(visibleCals());
+  const err = visibleCals().map((c) => state.errors.get(c.id)).find(Boolean) ?? "";
+  for (const el of [els.syncStatus, els.sideStatus]) paint(el, visible, err);
+  // Réglages : tous les agendas comptent, même masqués.
+  const all = syncState(state.settings.calendars);
+  paint(els.syncState, { kind: all.kind, text: all.short });
+  els.lastSync.textContent = fmtSync(oldestFetch());
 }
 
-function render() { renderWeek(); renderDay(); renderStatus(); }
+window.addEventListener("offline", () => {
+  state.offline = true;
+  renderStatus();
+  announce("Hors ligne, les derniers cours restent affichés");
+});
+window.addEventListener("online", () => {
+  state.offline = false;
+  if (!timersStarted) return;
+  // Connexion revenue : on rattrape les échecs tout de suite.
+  if (state.errors.size) state.lastAttempt = 0;
+  if (shouldAutoRefresh() || state.errors.size) refresh();
+  else renderStatus();
+});
 
-function select(date) {
+function render() {
+  renderWeek();
+  renderDay();
+  renderStatus();
+  renderHomework();
+  if (state.tab === "settings") renderSettings();
+  if (isSearching()) runSearch();
+}
+
+function select(date, { announceDay = false } = {}) {
   state.selected = startOfDay(date);
   renderWeek();
   renderDay();
+  playEnter();
+  if (announceDay && weekMode()) {
+    const n = visibleDays(startOfWeek(state.selected)).reduce((sum, d) => sum + (state.byDay.get(dayKey(d))?.length ?? 0), 0);
+    announce(`Semaine du ${els.dayTitle.textContent}, ${n ? `${n} cours` : "aucun cours"}`);
+  } else if (announceDay) {
+    const n = state.byDay.get(dayKey(state.selected))?.length ?? 0;
+    announce(`${els.dayTitle.textContent}, ${n ? `${n} cours` : "aucun cours"}`);
+  }
 }
+
+/** Fait apparaître les cours en douceur, seulement quand on change de jour ou de semaine. */
+function playEnter() {
+  els.dayView.classList.remove("enter");
+  if (reducedMotion()) return;
+  void els.dayView.offsetWidth; // relance l'animation
+  els.dayView.classList.add("enter");
+  clearTimeout(playEnter.t);
+  playEnter.t = setTimeout(() => els.dayView.classList.remove("enter"), 300);
+}
+
+// ---------------------------------------------------------------------------
+// Annonces & toasts
+// ---------------------------------------------------------------------------
 
 function toast(msg) {
   els.toast.textContent = msg;
@@ -234,8 +643,494 @@ function toast(msg) {
   toast.t = setTimeout(() => els.toast.classList.remove("show"), 3200);
 }
 
+function announce(msg) {
+  els.announcer.textContent = "";
+  setTimeout(() => { els.announcer.textContent = msg; }, 60);
+}
+
 // ---------------------------------------------------------------------------
-// Thème
+// Copier / partager un cours (appui long ou fiche du cours)
+// ---------------------------------------------------------------------------
+
+function courseText(c) {
+  const lines = [`${c.subject}${c.courseType ? ` (${c.courseType})` : ""}`];
+  const date = fmtTitle.format(c.s);
+  lines.push(c.allDay ? `${date} · toute la journée` : `${date} · ${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}`);
+  if (c.location) lines.push(`Salle : ${c.location}`);
+  if (c.details?.length) lines.push(c.details.join(" · "));
+  return lines.join("\n");
+}
+
+async function copyText(text) {
+  try {
+    // Dans l'app : presse-papiers natif (fonctionne aussi pendant un appui long tactile).
+    if (window.__TAURI__) await invoke("plugin:clipboard-manager|write_text", { text });
+    else await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = Object.assign(document.createElement("textarea"), { value: text });
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;opacity:0;";
+    document.body.append(ta);
+    ta.select();
+    const ok = document.execCommand("copy");
+    ta.remove();
+    return ok;
+  }
+}
+
+async function shareOrCopy(c, { preferShare = true } = {}) {
+  const text = courseText(c);
+  if (preferShare && navigator.share) {
+    try { await navigator.share({ title: c.subject, text }); return; }
+    catch (err) { if (err?.name === "AbortError") return; }
+  }
+  toast((await copyText(text)) ? "Infos du cours copiées" : "Copie impossible sur cet appareil");
+}
+
+// ---------------------------------------------------------------------------
+// Fiche d'un cours + ajout de devoir
+// ---------------------------------------------------------------------------
+
+/** Le devoir porte sur le prochain cours de la matière après `after`. */
+function dueCourse(h) {
+  const memoKey = `${h.calendarId}|${h.subject}|${h.after}`;
+  if (dueMemo.has(memoKey)) return dueMemo.get(memoKey);
+  const key = subjectKey(h.subject);
+  const after = new Date(h.after);
+  const cal = state.settings.calendars.find((c) => c.id === h.calendarId);
+  const sources = cal ? [cal] : state.settings.calendars;
+  let best = null;
+  for (const src of sources) {
+    for (const raw of cacheOf(src.id)?.courses ?? []) {
+      const s = new Date(raw.start);
+      if (s <= after || (best && s >= best.s) || subjectKey(raw.subject) !== key) continue;
+      best = { ...raw, s, e: new Date(raw.end), cal: src, key: `${src.id}|${raw.uid}|${raw.start}` };
+    }
+  }
+  dueMemo.set(memoKey, best);
+  return best;
+}
+
+/** Cours à venir → devoir pour ce cours ; cours commencé ou passé → pour le suivant. */
+const afterFor = (c) => (new Date() < c.s ? new Date(c.s.getTime() - 1) : c.s);
+
+function openCourse(c) {
+  state.sheetCourse = c;
+  els.courseTitle.textContent = c.subject;
+  const rows = [
+    `<p class="info-line">${ICON_CLOCK}<span>${esc(fmtTitle.format(c.s))}${c.allDay ? " · toute la journée" : ` · ${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}`}</span></p>`,
+  ];
+  if (c.courseType) rows.push(`<p class="info-line"><span class="tag" style="--c:${courseColor(c)}">${esc(c.courseType)}</span></p>`);
+  if (c.location) rows.push(`<p class="info-line">${ICON_PIN}<span>${esc(c.location)}</span></p>`);
+  if (c.details?.length) rows.push(`<p class="info-line">${ICON_USER}<span>${esc(c.details.join(" · "))}</span></p>`);
+  if (state.settings.calendars.length > 1) rows.push(`<p class="info-line">${ICON_CAL}<span>${esc(c.cal.name)}</span></p>`);
+  els.courseInfo.innerHTML = rows.join("");
+  els.courseInfo.style.setProperty("--c", courseColor(c));
+  els.shareCourse.hidden = !navigator.share;
+  els.hwText.value = "";
+  renderCourseHomework();
+  els.courseSheet.showModal();
+}
+
+function renderCourseHomework() {
+  const c = state.sheetCourse;
+  if (!c) return;
+  const items = state.homework.filter((h) => dueCourse(h)?.key === c.key);
+  els.courseHwList.innerHTML = items.map((h) =>
+    `<li class="${h.done ? "done" : ""}">${ICON_HW}<span>${esc(h.text)}</span></li>`).join("");
+  els.courseHwList.hidden = !items.length;
+  const due = dueCourse({ subject: c.subject, calendarId: c.cal.id, after: afterFor(c).toISOString() });
+  els.hwDue.textContent = due
+    ? `Pour le cours ${due.key === c.key ? "ci-dessus" : "suivant"} : ${fmtWhen(due.s)}`
+    : "Aucun prochain cours de cette matière trouvé : le devoir sera ajouté sans date.";
+}
+
+els.hwForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = els.hwText.value.trim();
+  const c = state.sheetCourse;
+  if (!text || !c) { els.hwText.focus(); return; }
+  const item = {
+    id: uid(), subject: c.subject, text, done: false, calendarId: c.cal.id,
+    after: afterFor(c).toISOString(), createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  updateHomework((list) => [...list, item]);
+  const due = dueCourse(item);
+  els.courseSheet.close();
+  toast(due ? `Devoir ajouté pour ${fmtWhen(due.s)}` : "Devoir ajouté");
+});
+
+els.copyCourse.addEventListener("click", () => state.sheetCourse && shareOrCopy(state.sheetCourse, { preferShare: false }));
+els.shareCourse.addEventListener("click", () => state.sheetCourse && shareOrCopy(state.sheetCourse));
+els.courseSheet.addEventListener("close", () => { state.sheetCourse = null; });
+
+// ---------------------------------------------------------------------------
+// Devoirs
+// ---------------------------------------------------------------------------
+
+/** Mise à jour optimiste : affichage immédiat, enregistrement ensuite, retour arrière si échec. */
+function updateHomework(fn) {
+  const previous = state.homework;
+  state.homework = fn(previous);
+  dueMemo = new Map();
+  renderHomework();
+  renderDay();
+  invoke("save_homework", { items: state.homework }).catch((err) => {
+    state.homework = previous;
+    dueMemo = new Map();
+    renderHomework();
+    renderDay();
+    toast(`Devoir non enregistré : ${err}`);
+  });
+}
+
+function homeworkItem({ h, due }, now) {
+  const color = due ? courseColor(due) : subjectColor(h.subject);
+  let when = "Prochain cours introuvable dans l'emploi du temps";
+  let cls = "";
+  if (due) {
+    when = `Pour ${fmtWhen(due.s)}`;
+    if (!h.done && due.s < now) { when = `Cours passé (${fmtDay.format(due.s)})`; cls = " late"; }
+    else if (!h.done && due.s - now < DAY_MS) cls = " soon";
+  }
+  return `<li class="hw-item${h.done ? " done" : ""}" style="--c:${color}">
+    <input type="checkbox" class="hw-check" data-id="${esc(h.id)}" ${h.done ? "checked" : ""}
+           aria-label="${esc(`${h.done ? "Fait" : "À faire"} : ${h.text}, ${h.subject}`)}">
+    <div class="hw-body">
+      <p class="hw-subject">${esc(h.subject)}</p>
+      <p class="hw-text">${esc(h.text)}</p>
+      <p class="hw-due${cls}">${esc(when)}</p>
+    </div>
+    <button type="button" class="icon-btn small danger" data-del="${esc(h.id)}" aria-label="${esc(`Supprimer le devoir : ${h.text}`)}">${ICON_TRASH}</button>
+  </li>`;
+}
+
+function renderHomework() {
+  const now = new Date();
+  const items = state.homework.map((h) => ({ h, due: dueCourse(h) }));
+  const todo = items.filter((x) => !x.h.done).sort((a, b) => (a.due?.s ?? Infinity) - (b.due?.s ?? Infinity));
+  const done = items.filter((x) => x.h.done).sort((a, b) => b.h.createdAt.localeCompare(a.h.createdAt));
+
+  els.hwBadge.hidden = !todo.length;
+  els.hwBadge.textContent = todo.length > 99 ? "99+" : String(todo.length);
+  els.hwBadge.setAttribute("aria-label", plural(todo.length, "devoir") + " à faire");
+  els.hwCount.textContent = todo.length ? `${todo.length} à faire` : "Tout est fait";
+
+  if (!items.length) {
+    els.hwView.innerHTML = `<div class="empty-state">${ICON_HW}<strong>Aucun devoir</strong>
+      <span>Touche un cours dans l'emploi du temps pour ajouter un devoir. Sa date sera celle du prochain cours de la matière.</span></div>`;
+    return;
+  }
+  const section = (title, list) => list.length
+    ? `<section class="hw-section" aria-label="${esc(title)}"><h2>${esc(title)}</h2><ul class="card hw-list">${list.map((x) => homeworkItem(x, now)).join("")}</ul></section>`
+    : "";
+  els.hwView.innerHTML = section("À faire", todo) + section("Terminés", done);
+}
+
+els.hwView.addEventListener("change", (e) => {
+  const box = e.target.closest(".hw-check");
+  if (!box) return;
+  const id = box.dataset.id;
+  updateHomework((list) => list.map((h) => (h.id === id ? { ...h, done: box.checked, updatedAt: new Date().toISOString() } : h)));
+  announce(box.checked ? "Devoir marqué comme fait" : "Devoir remis à faire");
+  // Le rendu a recréé la liste : on garde le focus sur la même case.
+  const fresh = document.querySelector(`.hw-check[data-id="${CSS.escape(id)}"]`);
+  fresh?.focus();
+  fresh?.closest(".hw-item").classList.add("pop");
+});
+
+els.hwView.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-del]");
+  if (!btn) return;
+  const id = btn.dataset.del;
+  updateHomework((list) => list.filter((h) => h.id !== id));
+  toast("Devoir supprimé");
+  els.hwTitle.focus();
+});
+
+// ---------------------------------------------------------------------------
+// Onglets
+// ---------------------------------------------------------------------------
+
+const TABS = {
+  schedule: [els.viewSchedule, els.dayTitle],
+  homework: [els.viewHomework, els.hwTitle],
+  campus: [els.viewCampus, els.campusTitle],
+  settings: [els.viewSettings, els.settingsTitle],
+};
+
+function switchTab(tab) {
+  if (state.tab === tab) return;
+  state.tab = tab;
+  for (const [name, [view]] of Object.entries(TABS)) view.hidden = name !== tab;
+  if (tab === "settings") renderSettings();
+  if (tab === "campus") renderCampus();
+  for (const t of document.querySelectorAll(".tab")) {
+    if (t.dataset.tab === tab) t.setAttribute("aria-current", "page");
+    else t.removeAttribute("aria-current");
+  }
+  window.scrollTo(0, 0);
+  TABS[tab][1].focus({ preventScroll: true });
+}
+
+for (const t of document.querySelectorAll(".tab")) t.addEventListener("click", () => switchTab(t.dataset.tab));
+
+// ---------------------------------------------------------------------------
+// Campus (src/campus.json, livré avec l'application)
+// ---------------------------------------------------------------------------
+
+const CAMPUS_ICONS = {
+  lock: '<rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  door: '<path d="M4 21h16M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.01"/>',
+  award: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14L7 22l5-3 5 3-1.5-8"/>',
+  flask: '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7.5 15h9"/>',
+  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
+  leaf: '<path d="M5 21c0-8 4-12 15-17 0 11-4 16-11 16-2 0-4-1-4-4"/>',
+};
+
+const isDateOnly = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
+/** « 2027-02-15 » est une date locale, pas minuit UTC. */
+const campusDate = (value) => new Date(isDateOnly(value) ? `${value}T00:00:00` : value);
+
+/** Événements : à venir, le plus proche d'abord. News : la plus récente d'abord. */
+function campusItems(type) {
+  const today = startOfDay(new Date());
+  const items = state.campus.items.filter((x) => x.type === type)
+    .map((x) => ({ ...x, s: campusDate(x.start), e: campusDate(x.end ?? x.start), allDay: isDateOnly(x.start) }));
+  return type === "event"
+    ? items.filter((x) => x.e >= today).sort((a, b) => a.s - b.s)
+    : items.sort((a, b) => b.s - a.s);
+}
+
+function campusWhen(x) {
+  if (x.deadline) return `Avant le ${fmtDay.format(x.s)}`;
+  if (!sameDay(x.s, x.e)) return `${fmtDay.format(x.s)} – ${fmtDay.format(x.e)}`;
+  return x.allDay ? fmtDay.format(x.s) : `${fmtDay.format(x.s)} · ${fmtTime.format(x.s)} – ${fmtTime.format(x.e)}`;
+}
+
+function campusCard(x) {
+  let alert = "";
+  if (x.deadline) {
+    const days = Math.round((x.s - startOfDay(new Date())) / DAY_MS);
+    const left = days > 1 ? `J-${days}` : days === 1 ? "demain" : "aujourd'hui";
+    alert = `<span class="campus-alert">Date limite · ${left}</span>`;
+  }
+  const [a, b] = x.colors ?? ["#0B5FD0", "#004CE1"];
+  const art = x.image
+    ? `<img src="${esc(x.image)}" alt="" loading="lazy">`
+    : `<svg viewBox="0 0 24 24" aria-hidden="true">${CAMPUS_ICONS[x.icon] ?? CAMPUS_ICONS.bolt}</svg>`;
+  const link = x.url
+    ? `<button type="button" class="text-btn small" data-url="${esc(x.url)}" aria-label="${esc(`En savoir plus : ${x.title}, ${x.campus} (ouvre le navigateur)`)}">En savoir plus</button>` : "";
+  return `<li class="card campus-card">
+    <div class="campus-art" style="--a:${esc(a)};--b:${esc(b)}">${art}<span class="campus-badge">${esc(x.campus)}</span>${alert}</div>
+    <div class="campus-body">
+      <p class="campus-date">${esc(campusWhen(x))}</p>
+      <h2>${esc(x.title)}</h2>
+      <p class="campus-summary">${esc(x.summary)}</p>
+      ${link}
+    </div></li>`;
+}
+
+function renderCampus() {
+  els.campusName.textContent = state.campus.campus ?? "";
+  const items = campusItems(state.campusFilter);
+  if (!items.length) {
+    els.campusView.innerHTML = `<div class="empty-state">${ICON_CAL}<strong>${state.campusFilter === "event" ? "Aucun événement à venir" : "Aucune news"}</strong>
+      <span>De nouvelles infos arriveront avec une prochaine mise à jour de l'application.</span></div>`;
+    return;
+  }
+  els.campusView.innerHTML = `<ul class="campus-grid">${items.map(campusCard).join("")}</ul>
+    <p class="footer muted">Source : univ-reunion.fr · infos relevées le ${esc(fmtDay.format(campusDate(state.campus.updatedAt)))}</p>`;
+}
+
+async function loadCampus() {
+  try {
+    const data = await (await fetch("campus.json")).json();
+    if (Array.isArray(data.items)) state.campus = data;
+  } catch {}
+}
+
+for (const radio of document.querySelectorAll('input[name="campusFilter"]')) {
+  radio.addEventListener("change", () => { state.campusFilter = radio.value; crossfade(renderCampus); });
+}
+
+els.campusView.addEventListener("click", async (e) => {
+  const url = e.target.closest("[data-url]")?.dataset.url;
+  if (!url) return;
+  try { await invoke("open_link", { url }); } catch (err) { toast(`Impossible d'ouvrir le lien : ${err}`); }
+});
+
+// ---------------------------------------------------------------------------
+// Export .ics (devoirs à faire, + événements Campus en option)
+// ---------------------------------------------------------------------------
+
+function exportEvents(withCampus) {
+  const events = [];
+  let undated = 0;
+  for (const h of state.homework) {
+    if (h.done) continue;
+    const due = dueCourse(h);
+    if (!due) { undated++; continue; }
+    events.push({
+      id: `devoir-${h.id}`, title: `Devoir ${h.subject} : ${h.text.split("\n")[0]}`, description: h.text, location: due.location,
+      start: due.s, end: due.e, allDay: due.allDay, updatedAt: new Date(h.updatedAt ?? h.createdAt),
+    });
+  }
+  if (withCampus) {
+    for (const x of campusItems("event")) {
+      events.push({
+        id: `campus-${x.id}`, title: x.deadline ? `Date limite : ${x.title}` : x.title, description: x.summary,
+        location: x.campus, url: x.url, start: x.s, end: x.e, allDay: x.allDay,
+      });
+    }
+  }
+  return { events, undated };
+}
+
+async function exportIcs() {
+  const { events, undated } = exportEvents(els.optExportCampus.checked);
+  if (!events.length) {
+    toast(undated ? "Tes devoirs n'ont pas encore de date : rien à exporter" : "Aucun devoir à exporter pour l'instant");
+    return;
+  }
+  try {
+    const saved = await invoke("export_ics", { content: buildIcs(events) });
+    if (!saved) return; // enregistrement annulé
+    const skipped = undated ? `\n${plural(undated, "devoir")} sans date non inclus.` : "";
+    toast(`${plural(events.length, "événement")} exporté${events.length > 1 ? "s" : ""} : importe le fichier dans ton calendrier.${skipped}`);
+  } catch (err) {
+    toast(`Export impossible : ${err}`);
+  }
+}
+
+for (const btn of document.querySelectorAll(".export-btn")) btn.addEventListener("click", exportIcs);
+
+// ---------------------------------------------------------------------------
+// Recherche instantanée
+// ---------------------------------------------------------------------------
+
+let searchBuiltAt = 0;
+
+function getIndex() {
+  if (searchIndex && Date.now() - searchBuiltAt < 10 * 60_000) return searchIndex;
+  const from = Date.now();
+  const to = from + SEARCH_DAYS * DAY_MS;
+  searchIndex = state.courses
+    .filter((c) => c.e >= from && c.s <= to)
+    .map((c) => ({ c, text: norm([c.subject, c.courseType, c.location, ...(c.details ?? []), c.cal.name].join(" ")) }));
+  searchBuiltAt = from;
+  return searchIndex;
+}
+
+function loadRecent() {
+  try { return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]").filter((x) => typeof x === "string"); }
+  catch { return []; }
+}
+
+function saveRecent(q) {
+  const query = q.trim();
+  if (query.length < 2) return;
+  const list = [query, ...loadRecent().filter((x) => norm(x) !== norm(query))].slice(0, RECENT_MAX);
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch {}
+}
+
+const isSearching = () => !els.searchPanel.hidden;
+
+function enterSearch() {
+  if (isSearching()) return;
+  els.viewSchedule.classList.add("searching");
+  els.searchPanel.hidden = false;
+  els.searchCancel.hidden = false;
+  runSearch();
+}
+
+function exitSearch() {
+  els.viewSchedule.classList.remove("searching");
+  els.searchPanel.hidden = true;
+  els.searchCancel.hidden = true;
+  els.searchInput.value = "";
+}
+
+function runSearch() {
+  const q = els.searchInput.value;
+  const tokens = norm(q).split(/\s+/).filter(Boolean);
+  if (!tokens.length) {
+    const recent = loadRecent();
+    els.searchPanel.innerHTML = recent.length
+      ? `<div class="recent"><div class="recent-head"><h2>Recherches récentes</h2>
+           <button type="button" class="text-btn small" data-clear-recent>Effacer</button></div>
+         <div class="chip-list">${recent.map((r) => `<button type="button" class="chip" data-q="${esc(r)}">${esc(r)}</button>`).join("")}</div></div>`
+      : `<p class="search-hint">Tape le nom d'une matière (ex. <strong>R3.10</strong>), une salle ou un enseignant : les cours des ${SEARCH_DAYS} prochains jours s'affichent.</p>`;
+    return;
+  }
+  const results = getIndex().filter((r) => tokens.every((t) => r.text.includes(t))).slice(0, 100);
+  if (!results.length) {
+    els.searchPanel.innerHTML = `<div class="empty-state"><strong>Aucun cours trouvé</strong><span>Rien ne correspond à « ${esc(q.trim())} » dans les ${SEARCH_DAYS} prochains jours.</span></div>`;
+    announceSearch(0);
+    return;
+  }
+  const groups = [];
+  for (const { c } of results) {
+    const k = dayKey(c.s);
+    if (groups.at(-1)?.k !== k) groups.push({ k, d: c.s, list: [] });
+    groups.at(-1).list.push(c);
+  }
+  els.searchPanel.innerHTML = `<p class="search-count">${results.length} cours${results.length === 100 ? " (100 premiers)" : ""}</p>` +
+    groups.map((g) => `<section class="result-day"><h2>${esc(sameDay(g.d, new Date()) ? "Aujourd'hui" : fmtTitle.format(g.d))}</h2>
+      <ul class="card result-list">${g.list.map((c) => `<li><button type="button" class="result" data-key="${esc(c.key)}" style="--c:${courseColor(c)}">
+        <span class="result-time">${c.allDay ? "Journée" : `${fmtTime.format(c.s)}<small>${fmtTime.format(c.e)}</small>`}</span>
+        <span class="result-body"><span class="result-title">${esc(c.subject)}${c.courseType ? ` · ${esc(c.courseType)}` : ""}</span>
+        ${c.location ? `<span class="result-meta">${esc(c.location)}</span>` : ""}</span></button></li>`).join("")}</ul></section>`).join("");
+  announceSearch(results.length);
+}
+
+function announceSearch(n) {
+  clearTimeout(announceSearch.t);
+  announceSearch.t = setTimeout(() => announce(n ? `${n} cours trouvé${n > 1 ? "s" : ""}` : "Aucun cours trouvé"), 700);
+}
+
+let searchTimer = 0;
+els.searchInput.addEventListener("focus", enterSearch);
+els.searchInput.addEventListener("input", () => {
+  enterSearch();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(runSearch, 100); // anti-rebond léger
+});
+els.searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); saveRecent(els.searchInput.value); els.searchInput.blur(); }
+  else if (e.key === "Escape") { e.preventDefault(); exitSearch(); els.searchInput.blur(); }
+});
+els.searchCancel.addEventListener("click", () => { exitSearch(); els.dayTitle.focus(); });
+
+els.searchPanel.addEventListener("click", (e) => {
+  if (e.target.closest("[data-clear-recent]")) {
+    try { localStorage.removeItem(RECENT_KEY); } catch {}
+    runSearch();
+    els.searchInput.focus();
+    return;
+  }
+  const chip = e.target.closest("[data-q]");
+  if (chip) { els.searchInput.value = chip.dataset.q; runSearch(); els.searchInput.focus(); return; }
+  const result = e.target.closest(".result");
+  if (!result) return;
+  const c = state.byKey.get(result.dataset.key);
+  saveRecent(els.searchInput.value);
+  exitSearch();
+  if (!c) return;
+  select(c.s);
+  const card = els.dayView.querySelector(`[data-key="${CSS.escape(c.key)}"]`);
+  if (card) {
+    card.scrollIntoView({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    card.classList.add("flash");
+    card.focus({ preventScroll: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Thème & réglages (mise à jour optimiste)
 // ---------------------------------------------------------------------------
 
 function applyTheme(theme) {
@@ -244,30 +1139,200 @@ function applyTheme(theme) {
   for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === theme;
 }
 
-// ---------------------------------------------------------------------------
-// Onboarding & réglages
-// ---------------------------------------------------------------------------
-
-async function connectUrl(url, { button, errorEl }) {
-  errorEl.textContent = "";
-  if (!url.trim()) { errorEl.textContent = "Colle d'abord le lien de ton calendrier."; return false; }
-  const label = button.textContent;
-  button.disabled = true;
-  button.textContent = "Vérification…";
+/** Animations : suivent le système tant que l'utilisateur n'a rien choisi (`null`). */
+function applyMotion(choice) {
+  const on = choice ?? !SYSTEM_REDUCED.matches;
+  document.documentElement.classList.toggle("no-motion", !on);
   try {
-    const cache = await invoke("fetch_schedule", { url });
-    state.settings = await invoke("save_settings", { url, theme: null });
-    state.error = null;
-    setCache(cache);
-    return true;
+    if (choice == null) localStorage.removeItem(MOTION_KEY);
+    else localStorage.setItem(MOTION_KEY, on ? "on" : "off");
+  } catch {}
+  els.optAnimations.checked = on;
+  els.animationsHint.textContent = choice == null && !on
+    ? "Désactivées car ton appareil les réduit. Tu peux les activer ici."
+    : "Transitions et effets de l'interface";
+}
+SYSTEM_REDUCED.addEventListener("change", () => applyMotion(state.settings.animations));
+
+/** Applique un changement de réglages tout de suite, l'enregistre ensuite. */
+async function changeSettings(fn) {
+  const previous = structuredClone(state.settings);
+  fn(state.settings);
+  applyTheme(state.settings.theme);
+  applyMotion(state.settings.animations);
+  rebuild();
+  render();
+  renderSettings();
+  try {
+    state.settings = await invoke("save_settings", { settings: state.settings });
   } catch (err) {
-    errorEl.textContent = String(err);
-    return false;
-  } finally {
-    button.disabled = false;
-    button.textContent = label;
+    state.settings = previous;
+    applyTheme(previous.theme);
+    applyMotion(previous.animations);
+    rebuild();
+    render();
+    renderSettings();
+    toast(`Réglage non enregistré : ${err}`);
   }
 }
+
+function renderSettings() {
+  const cals = state.settings.calendars;
+  els.calList.innerHTML = cals.map((cal) => {
+    const at = cacheOf(cal.id)?.fetchedAt;
+    const err = state.errors.get(cal.id);
+    const badge = err ? `<span class="cal-alert">${isNetworkError(err) ? "Hors ligne" : "Erreur"}</span>` : "";
+    const reason = isNetworkError(err) ? "Serveur injoignable." : err?.split("\n")[0];
+    const sub = err ? `${reason}${at ? ` Données de ${fmtSync(new Date(at))}.` : ""}` : at ? `Mis à jour ${fmtSync(new Date(at))}` : "Jamais synchronisé";
+    return `<li class="cal-row" style="--c:${esc(cal.color)}">
+      <span class="cal-dot" aria-hidden="true"></span>
+      <span class="row-text"><span>${esc(cal.name)}</span><small>${esc(sub)}</small></span>${badge}
+      <input type="checkbox" class="switch" role="switch" data-cal-toggle="${esc(cal.id)}" ${cal.visible ? "checked" : ""}
+             aria-label="${esc(`Afficher l'agenda ${cal.name}`)}">
+      <button type="button" class="icon-btn small" data-cal-edit="${esc(cal.id)}" aria-label="${esc(`Modifier l'agenda ${cal.name}`)}">${ICON_EDIT}</button>
+    </li>`;
+  }).join("");
+  els.optHidePast.checked = state.settings.hidePast;
+  els.optShowWeekend.checked = state.settings.showWeekend;
+  els.optLowData.checked = state.settings.lowData;
+  for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === state.settings.theme;
+  renderStatus();
+}
+
+
+for (const radio of document.querySelectorAll('input[name="theme"]')) {
+  radio.addEventListener("change", () => crossfade(() => { changeSettings((s) => { s.theme = radio.value; }); }));
+}
+
+for (const [el, key] of [[els.optHidePast, "hidePast"], [els.optShowWeekend, "showWeekend"], [els.optLowData, "lowData"], [els.optAnimations, "animations"]]) {
+  el.addEventListener("change", () => changeSettings((s) => { s[key] = el.checked; }));
+}
+
+els.calList.addEventListener("change", (e) => {
+  const id = e.target.dataset?.calToggle;
+  if (!id) return;
+  const visible = e.target.checked;
+  changeSettings((s) => { const cal = s.calendars.find((c) => c.id === id); if (cal) cal.visible = visible; });
+  document.querySelector(`[data-cal-toggle="${CSS.escape(id)}"]`)?.focus();
+});
+
+els.calList.addEventListener("click", (e) => {
+  const id = e.target.closest("[data-cal-edit]")?.dataset.calEdit;
+  if (id) openCalEditor(state.settings.calendars.find((c) => c.id === id));
+});
+
+els.addCalBtn.addEventListener("click", () => openCalEditor(null));
+
+// ---------- Éditeur d'agenda ----------
+
+function openCalEditor(cal) {
+  state.editing = cal ?? null;
+  const used = new Set(state.settings.calendars.map((c) => c.color));
+  const color = cal?.color ?? (CAL_COLORS.find(([c]) => !used.has(c)) ?? CAL_COLORS[0])[0];
+  els.calEditorTitle.textContent = cal ? "Modifier l'agenda" : "Emploi du temps d'un ami";
+  els.calSave.textContent = cal ? "Enregistrer" : "Ajouter";
+  els.calName.value = cal?.name ?? "";
+  els.calUrl.value = cal?.url ?? "";
+  els.calError.textContent = "";
+  els.calDelete.hidden = !cal;
+  els.calColors.innerHTML = CAL_COLORS.map(([c, label]) => `<label class="swatch" style="--c:${c}">
+      <input type="radio" name="calColor" value="${c}" ${c === color ? "checked" : ""} aria-label="${label}"><span aria-hidden="true"></span></label>`).join("");
+  els.calEditor.showModal();
+  (cal ? els.calName : els.calUrl).focus();
+}
+
+els.calForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const editing = state.editing;
+  const url = els.calUrl.value.trim();
+  els.calError.textContent = "";
+  if (!url) { els.calError.textContent = "Colle le lien .ics de cet agenda."; els.calUrl.focus(); return; }
+  if (state.syncing) { els.calError.textContent = "Synchronisation en cours, réessaie dans un instant."; return; }
+  const draft = {
+    id: editing?.id ?? uid(),
+    name: els.calName.value.trim() || (state.settings.calendars.length ? `Agenda ${state.settings.calendars.length + 1}` : "Mon emploi du temps"),
+    color: els.calForm.querySelector('input[name="calColor"]:checked')?.value ?? CAL_COLORS[0][0],
+    url,
+    visible: editing?.visible ?? true,
+  };
+
+  els.calSave.disabled = true;
+  const label = els.calSave.textContent;
+  els.calSave.textContent = "Vérification…";
+  try {
+    if (!editing || editing.url.trim() !== url) {
+      const failures = await syncCalendars([draft]);
+      if (failures.length) { els.calError.textContent = failures[0][1]; return; }
+    }
+    const previous = structuredClone(state.settings);
+    const next = structuredClone(state.settings);
+    next.calendars = editing ? next.calendars.map((c) => (c.id === draft.id ? draft : c)) : [...next.calendars, draft];
+    try {
+      state.settings = await invoke("save_settings", { settings: next });
+    } catch (err) {
+      state.settings = previous;
+      els.calError.textContent = String(err);
+      return;
+    }
+    rebuild();
+    render();
+    renderSettings();
+    els.calEditor.close();
+    toast(editing ? "Agenda modifié" : `Agenda « ${draft.name} » ajouté`);
+  } finally {
+    els.calSave.disabled = false;
+    els.calSave.textContent = label;
+  }
+});
+
+els.calDelete.addEventListener("click", async () => {
+  const cal = state.editing;
+  if (!cal) return;
+  if (state.settings.calendars.length === 1) {
+    els.calError.textContent = "Garde au moins un agenda. Pour tout effacer, utilise « Réinitialiser mes données ».";
+    return;
+  }
+  const ok = await confirmDialog(`Supprimer « ${cal.name} » ?`, "Son lien et son cache seront effacés de cet appareil.", "Supprimer");
+  if (!ok) return;
+  els.calEditor.close();
+  delete state.cache.calendars[cal.id];
+  state.errors.delete(cal.id);
+  await changeSettings((s) => { s.calendars = s.calendars.filter((c) => c.id !== cal.id); });
+  toast("Agenda supprimé");
+});
+
+// ---------- Confirmation & réinitialisation ----------
+
+function confirmDialog(title, text, okLabel) {
+  els.confirmTitle.textContent = title;
+  els.confirmText.textContent = text;
+  els.confirmOk.textContent = okLabel;
+  els.confirmDialog.returnValue = "";
+  els.confirmDialog.showModal();
+  return new Promise((resolve) => {
+    els.confirmDialog.addEventListener("close", () => resolve(els.confirmDialog.returnValue === "ok"), { once: true });
+  });
+}
+
+els.resetBtn.addEventListener("click", async () => {
+  const ok = await confirmDialog(
+    "Réinitialiser mes données ?",
+    "Tes agendas, le cache de l'emploi du temps, tes devoirs et tes réglages seront supprimés de cet appareil. Cette action est définitive.",
+    "Tout effacer",
+  );
+  if (!ok) return;
+  try {
+    await invoke("reset_data");
+    for (const k of ["mze-theme", RECENT_KEY, VIEW_KEY, MOTION_KEY]) { try { localStorage.removeItem(k); } catch {} }
+    location.reload();
+  } catch (err) {
+    toast(`Réinitialisation impossible : ${err}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Onboarding (optimiste : on montre tout de suite l'app avec des squelettes)
+// ---------------------------------------------------------------------------
 
 function showApp() {
   els.onboarding.hidden = true;
@@ -275,37 +1340,45 @@ function showApp() {
   render();
 }
 
+function showOnboarding(error = "") {
+  els.app.hidden = true;
+  els.onboarding.hidden = false;
+  els.onboardingError.textContent = error;
+}
+
 els.onboardingForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  if (await connectUrl(els.onboardingUrl.value, { button: els.onboardingSubmit, errorEl: els.onboardingError })) {
-    select(new Date());
-    showApp();
+  const url = els.onboardingUrl.value.trim();
+  els.onboardingError.textContent = "";
+  if (!url) { els.onboardingError.textContent = "Colle d'abord le lien de ton calendrier."; els.onboardingUrl.focus(); return; }
+  if (!/^(https?|webcal):\/\/\S+$/i.test(url)) {
+    els.onboardingError.textContent = "Lien invalide : il doit commencer par https://";
+    els.onboardingUrl.focus();
+    return;
   }
-});
-
-els.settingsBtn.addEventListener("click", () => {
-  els.settingsUrl.value = state.settings.icsUrl ?? "";
-  els.settingsError.textContent = "";
-  renderStatus();
-  els.settings.showModal();
-});
-
-els.urlForm.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (await connectUrl(els.settingsUrl.value, { button: els.settingsSave, errorEl: els.settingsError })) {
-    render();
-    els.settings.close();
-    toast("Nouveau calendrier enregistré");
+  const draft = { id: "main", name: "Mon emploi du temps", color: CAL_COLORS[0][0], url, visible: true };
+  state.settings.calendars = [draft];
+  state.selected = startOfDay(new Date());
+  showApp();
+  const failures = await syncCalendars([draft]);
+  if (failures.length) {
+    state.settings.calendars = [];
+    rebuild();
+    showOnboarding(failures[0][1]);
+    els.onboardingUrl.focus();
+    return;
   }
+  try {
+    state.settings = await invoke("save_settings", { settings: state.settings });
+  } catch (err) {
+    showOnboarding(String(err));
+    return;
+  }
+  rebuild();
+  render();
+  startTimers();
+  announce("Emploi du temps chargé");
 });
-
-for (const radio of document.querySelectorAll('input[name="theme"]')) {
-  radio.addEventListener("change", async () => {
-    applyTheme(radio.value);
-    try { state.settings = await invoke("save_settings", { url: null, theme: radio.value }); }
-    catch (err) { toast(String(err)); }
-  });
-}
 
 els.helpBtn.addEventListener("click", () => els.help.showModal());
 
@@ -327,52 +1400,123 @@ els.weekDays.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-day]");
   if (btn) select(new Date(Number(btn.dataset.day)));
 });
-els.prevWeek.addEventListener("click", () => select(addDays(startOfWeek(state.selected), -7)));
-els.nextWeek.addEventListener("click", () => select(addDays(startOfWeek(state.selected), 7)));
-els.todayBtn.addEventListener("click", () => select(new Date()));
+els.prevWeek.addEventListener("click", () => select(addDays(startOfWeek(state.selected), -7), { announceDay: true }));
+els.nextWeek.addEventListener("click", () => select(addDays(startOfWeek(state.selected), 7), { announceDay: true }));
+function setMode(mode) {
+  state.mode = mode === "day" ? "day" : "week";
+  try { localStorage.setItem(VIEW_KEY, state.mode); } catch {}
+  for (const r of document.querySelectorAll('input[name="scheduleMode"]')) r.checked = r.value === state.mode;
+}
+for (const r of document.querySelectorAll('input[name="scheduleMode"]')) {
+  r.addEventListener("change", () => crossfade(() => { setMode(r.value); select(state.selected, { announceDay: true }); }));
+}
+// En-tête d'un jour de la grille : ouvre ce jour en vue Jour.
+els.dayView.addEventListener("click", (e) => {
+  const head = e.target.closest("[data-open-day]");
+  if (!head) return;
+  setMode("day");
+  select(new Date(Number(head.dataset.openDay)), { announceDay: true });
+  els.dayTitle.focus({ preventScroll: true });
+});
+DESKTOP.addEventListener("change", () => { if (!els.app.hidden) render(); });
+
+els.todayBtn.addEventListener("click", () => { select(new Date(), { announceDay: true }); els.dayTitle.focus({ preventScroll: true }); });
 els.refreshBtn.addEventListener("click", () => refresh({ manual: true }));
 
-/** Jour suivant/précédent, en sautant les week-ends vides. */
+/** Jour suivant/précédent, en sautant les week-ends vides (sauf option « tous les jours »). */
 function step(dir) {
+  if (weekMode()) { select(addDays(startOfWeek(state.selected), dir * 7), { announceDay: true }); return; }
   let d = addDays(state.selected, dir);
-  while ((d.getDay() === 0 || d.getDay() === 6) && !state.byDay.has(dayKey(d))) d = addDays(d, dir);
-  select(d);
+  if (!state.settings.showWeekend) {
+    while ((d.getDay() === 0 || d.getDay() === 6) && !state.byDay.has(dayKey(d))) d = addDays(d, dir);
+  }
+  select(d, { announceDay: true });
 }
 
+const anyDialogOpen = () => !!document.querySelector("dialog[open]");
+
 document.addEventListener("keydown", (e) => {
-  if (els.app.hidden || els.settings.open || e.target.matches("input")) return;
+  if (els.app.hidden || anyDialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target instanceof Element && e.target.matches("input, textarea")) return;
+  if (e.key === "/") { e.preventDefault(); switchTab("schedule"); els.searchInput.focus(); return; }
+  if (state.tab !== "schedule" || isSearching()) return;
   if (e.key === "ArrowLeft") step(-1);
   else if (e.key === "ArrowRight") step(1);
-  else if (e.key.toLowerCase() === "t") select(new Date());
+  else if (e.key.toLowerCase() === "t") select(new Date(), { announceDay: true });
 });
 
-// Gestes tactiles : glisser horizontalement = changer de jour ; tirer vers le bas = actualiser.
+// ---------- Cartes de cours : toucher = fiche, appui long = copier / partager ----------
 {
-  let x0 = 0, y0 = 0, pulling = false, dy = 0;
+  let press = null;
+  const cancel = () => {
+    if (!press) return;
+    clearTimeout(press.timer);
+    press.card.classList.remove("pressing");
+    if (!press.fired) press = null;
+  };
+  const fire = (card) => {
+    const c = state.byKey.get(card.dataset.key);
+    if (!c) return;
+    navigator.vibrate?.(15);
+    shareOrCopy(c);
+  };
+
+  els.dayView.addEventListener("pointerdown", (e) => {
+    const card = e.target.closest(".course, .wk-event");
+    if (!card || e.button > 0) return;
+    press = { card, x: e.clientX, y: e.clientY, fired: false };
+    card.classList.add("pressing");
+    press.timer = setTimeout(() => { press.fired = true; card.classList.remove("pressing"); fire(card); }, LONG_PRESS_MS);
+  });
+  els.dayView.addEventListener("pointermove", (e) => {
+    if (press && !press.fired && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancel();
+  });
+  for (const type of ["pointerup", "pointercancel", "pointerleave"]) els.dayView.addEventListener(type, cancel);
+  // Clic droit (souris) ou appui long natif : même action, sans menu du système.
+  els.dayView.addEventListener("contextmenu", (e) => {
+    const card = e.target.closest(".course, .wk-event");
+    if (!card) return;
+    e.preventDefault();
+    if (press?.fired) return;
+    if (press) clearTimeout(press.timer);
+    press = { card, fired: true };
+    fire(card);
+  });
+  els.dayView.addEventListener("click", (e) => {
+    const card = e.target.closest(".course, .wk-event");
+    if (!card) return;
+    if (press?.fired) { press = null; e.preventDefault(); return; }
+    press = null;
+    const c = state.byKey.get(card.dataset.key);
+    if (c) openCourse(c);
+  });
+}
+
+// ---------- Gestes : glisser = changer de jour ; tirer vers le bas = actualiser ----------
+{
+  let x0 = 0, y0 = 0, pulling = false;
   const PULL = 70;
   els.dayView.addEventListener("touchstart", (e) => {
     const t = e.touches[0];
-    x0 = t.clientX; y0 = t.clientY; dy = 0;
+    x0 = t.clientX; y0 = t.clientY;
     pulling = window.scrollY <= 0 && !state.syncing;
   }, { passive: true });
   els.dayView.addEventListener("touchmove", (e) => {
     if (!pulling) return;
     const t = e.touches[0];
-    dy = t.clientY - y0;
+    const dy = t.clientY - y0;
     if (Math.abs(t.clientX - x0) > Math.abs(dy)) { els.ptr.style.height = "0"; return; }
     els.ptr.style.height = `${Math.min(Math.max(dy, 0), PULL) * 0.7}px`;
+    els.ptr.classList.toggle("ready", dy > PULL);
   }, { passive: true });
   els.dayView.addEventListener("touchend", (e) => {
     const t = e.changedTouches[0];
     const dx = t.clientX - x0;
-    const dyEnd = t.clientY - y0;
-    if (pulling && dyEnd > PULL && Math.abs(dyEnd) > Math.abs(dx)) {
-      els.ptr.classList.add("active");
-      refresh({ manual: true }).finally(() => { els.ptr.classList.remove("active"); els.ptr.style.height = "0"; });
-      return;
-    }
+    const dy = t.clientY - y0;
     els.ptr.style.height = "0";
-    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dyEnd) * 1.5) step(dx < 0 ? 1 : -1);
+    els.ptr.classList.remove("ready");
+    if (pulling && dy > PULL && Math.abs(dy) > Math.abs(dx)) { refresh({ manual: true }); return; }
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
   }, { passive: true });
 }
 
@@ -381,7 +1525,7 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------------------
 
 // Écran de lancement : reste affiché au moins un court instant pour éviter un flash.
-const SPLASH_MIN_MS = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 700;
+const SPLASH_MIN_MS = reducedMotion() ? 0 : 700;
 const bootStart = performance.now();
 
 async function hideSplash() {
@@ -392,25 +1536,14 @@ async function hideSplash() {
   setTimeout(() => els.splash.remove(), 600); // filet de sécurité
 }
 
-async function boot() {
-  try { state.settings = await invoke("load_settings"); } catch {}
-  applyTheme(state.settings.theme === "light" ? "light" : "dark");
-
-  if (!state.settings.icsUrl) {
-    els.onboarding.hidden = false;
-    await hideSplash();
-    els.onboardingUrl.focus();
-    return;
-  }
-
-  try { setCache(await invoke("load_cached_schedule")); } catch {}
-  showApp();
-  hideSplash();
-  if (shouldAutoRefresh()) refresh();
-
-  // Indicateur « en cours » + rafraîchissement auto toutes les 30 min.
+let timersStarted = false;
+function startTimers() {
+  if (timersStarted) return;
+  timersStarted = true;
+  // Indicateur « en cours » + rafraîchissement automatique.
   setInterval(() => {
-    if (sameDay(state.selected, new Date())) renderDay();
+    if ((weekMode() || sameDay(state.selected, new Date())) && !document.querySelector(".pressing")) renderDay();
+    renderStatus(); // « données anciennes » peut apparaître avec le temps
     if (shouldAutoRefresh()) refresh();
   }, 30_000);
   document.addEventListener("visibilitychange", () => {
@@ -418,6 +1551,31 @@ async function boot() {
     render();
     if (shouldAutoRefresh()) refresh();
   });
+}
+
+async function boot() {
+  try { setMode(localStorage.getItem(VIEW_KEY)); } catch { setMode("week"); }
+  await loadCampus();
+  try { state.settings = { ...state.settings, ...(await invoke("load_settings")) }; } catch {}
+  applyTheme(state.settings.theme === "light" ? "light" : "dark");
+  applyMotion(state.settings.animations);
+  try { await listen("sync-progress", (e) => progress.step(e.payload ?? {})); } catch {}
+
+  if (!state.settings.calendars.length) {
+    els.onboarding.hidden = false;
+    await hideSplash();
+    els.onboardingUrl.focus();
+    return;
+  }
+
+  try { state.cache = (await invoke("load_cached_schedule")) ?? { calendars: {} }; } catch {}
+  state.cache.calendars ??= {};
+  try { state.homework = (await invoke("load_homework")) ?? []; } catch {}
+  rebuild();
+  showApp();
+  hideSplash();
+  startTimers();
+  if (shouldAutoRefresh()) refresh();
 }
 
 boot();

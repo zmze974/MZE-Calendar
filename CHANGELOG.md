@@ -5,6 +5,14 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+### Restauré
+- Interface de la 0.9.0-beta.1 (vue Semaine, multi-agendas, recherche, devoirs, Campus, export .ics, mode bas débit, animations), extraite de l'APK de test car les sources n'avaient pas été poussées.
+- Backend Rust réécrit pour cette interface, avec migration des réglages et du cache des versions 0.0.x.
+
+### Sécurité
+- Le lien .ics n'apparaît plus dans les messages d'erreur réseau ; seuls les liens `https://` peuvent être ouverts.
+- `.gitignore` couvre les fichiers `.env`, `.ics`, clés de signature et binaires ; lien ADE retiré des tests.
+
 ### Ajouté
 - Visuels de présentation dans le README (thèmes clair et sombre, aperçu des fonctionnalités) ; captures de la version actuelle repliées sous l'aperçu.
 - Logo officiel : paille-en-queue blanc sur dégradé bleu (clin d'œil à La Réunion), décliné en icônes Windows et Android, dans l'onboarding et l'écran de lancement.

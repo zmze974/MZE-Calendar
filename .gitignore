@@ -3,6 +3,23 @@ src-tauri/target/
 src-tauri/gen/schemas/
 *.keystore
 *.jks
+*.p12
+*.pfx
+key.properties
+keystore.properties
+
+# Secrets et données personnelles
+.env
+.env.*
+!.env.example
+*.ics
+
+# Binaires (publiés dans Releases)
+*.apk
+*.aab
+*.msi
+*.exe
+
 .DS_Store
 
 # iOS hors périmètre V0.0.1

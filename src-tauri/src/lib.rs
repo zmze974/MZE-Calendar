@@ -1,24 +1,41 @@
 //! MZE Calendar — backend Tauri.
 //!
 //! Commandes exposées au frontend :
-//! - `load_settings()` / `save_settings(url, theme)`
-//! - `load_cached_schedule()`
-//! - `fetch_schedule(url)`
+//! - `load_settings()` / `save_settings(settings)`
+//! - `load_cached_schedule()` / `sync_calendar(id, url)` (événement `sync-progress`)
+//! - `load_homework()` / `save_homework(items)`
+//! - `export_ics(content)`, `open_link(url)`, `reset_data()`
 //!
-//! Règle d'or : le cache n'est écrit qu'après un téléchargement ET un parsing
+//! Règle d'or : le cache d'un agenda n'est écrit qu'après un téléchargement ET un parsing
 //! réussis. Une erreur réseau ne touche jamais au cache existant.
 
 mod ics_parser;
 
-use std::{fs, path::PathBuf, time::Duration};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::Write,
+    path::PathBuf,
+    sync::{Mutex, MutexGuard},
+    time::Duration,
+};
 
 use chrono::{DateTime, FixedOffset, Local};
 use ics_parser::Course;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_fs::{FsExt, OpenOptions};
+use tauri_plugin_opener::OpenerExt;
 
 const SETTINGS_FILE: &str = "settings.json";
 const CACHE_FILE: &str = "schedule_cache.json";
+const HOMEWORK_FILE: &str = "homework.json";
+/// Identifiant de l'agenda créé à l'onboarding (et lors de la migration v0.0.x).
+const MAIN_ID: &str = "main";
+const DEFAULT_COLOR: &str = "#0A84FF";
+/// Garde-fou : un semestre complet pèse quelques centaines de Ko.
+const MAX_ICS_BYTES: usize = 20 * 1024 * 1024;
 /// Les serveurs ADE peuvent être lents à générer plusieurs mois de cours.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 const USER_AGENT: &str = concat!("MZE-Calendar/", env!("CARGO_PKG_VERSION"));
@@ -32,31 +49,152 @@ const EXTRA_CA_PEMS: [&[u8]; 2] = [
     include_bytes!("../certs/geant-tls-rsa-1.pem"),
 ];
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Settings {
-    #[serde(default)]
-    pub ics_url: Option<String>,
-    #[serde(default = "default_theme")]
-    pub theme: String,
+/// Une seule écriture à la fois : le cache est relu, modifié puis réécrit.
+static STORE_LOCK: Mutex<()> = Mutex::new(());
+
+fn lock_store() -> MutexGuard<'static, ()> {
+    STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn default_theme() -> String {
-    "dark".into()
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Calendar {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+    pub url: String,
+    #[serde(default = "default_true")]
+    pub visible: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub calendars: Vec<Calendar>,
+    pub theme: String,
+    pub hide_past: bool,
+    pub show_weekend: bool,
+    pub low_data: bool,
+    /// `None` = suivre le réglage du système.
+    pub animations: Option<bool>,
+    /// Lien unique des versions 0.0.x, converti en agenda par `migrate`.
+    #[serde(skip_serializing)]
+    ics_url: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { ics_url: None, theme: default_theme() }
+        Self {
+            calendars: Vec::new(),
+            theme: "dark".into(),
+            hide_past: false,
+            show_weekend: false,
+            low_data: false,
+            animations: None,
+            ics_url: None,
+        }
     }
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+impl Settings {
+    fn migrate(mut self) -> Self {
+        if let Some(url) = self.ics_url.take() {
+            if self.calendars.is_empty() {
+                self.calendars.push(Calendar {
+                    id: MAIN_ID.into(),
+                    name: "Mon emploi du temps".into(),
+                    color: DEFAULT_COLOR.into(),
+                    url,
+                    visible: true,
+                });
+            }
+        }
+        self
+    }
+
+    /// Valide ce qui vient de l'interface avant de l'enregistrer.
+    fn sanitize(mut self) -> Result<Self, String> {
+        self.ics_url = None;
+        if self.theme != "light" {
+            self.theme = "dark".into();
+        }
+        for cal in &mut self.calendars {
+            if cal.id.trim().is_empty() {
+                return Err("Agenda sans identifiant.".into());
+            }
+            cal.url = normalize_url(&cal.url)?;
+            if !is_hex_color(&cal.color) {
+                cal.color = DEFAULT_COLOR.into();
+            }
+        }
+        Ok(self)
+    }
+}
+
+/// La couleur est insérée dans un attribut `style` : format `#RRGGBB` uniquement.
+fn is_hex_color(s: &str) -> bool {
+    s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScheduleCache {
+pub struct CalendarCache {
     pub fetched_at: DateTime<FixedOffset>,
     pub source_url: String,
     pub courses: Vec<Course>,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct ScheduleCache {
+    #[serde(default)]
+    pub calendars: BTreeMap<String, CalendarCache>,
+}
+
+/// Cache actuel, ou cache à agenda unique des versions 0.0.x.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredCache {
+    Current { calendars: BTreeMap<String, CalendarCache> },
+    Legacy(CalendarCache),
+}
+
+impl From<StoredCache> for ScheduleCache {
+    fn from(stored: StoredCache) -> Self {
+        let calendars = match stored {
+            StoredCache::Current { calendars } => calendars,
+            StoredCache::Legacy(cache) => BTreeMap::from([(MAIN_ID.to_string(), cache)]),
+        };
+        Self { calendars }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Homework {
+    pub id: String,
+    pub subject: String,
+    pub text: String,
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
+    pub calendar_id: Option<String>,
+    /// Le devoir porte sur le premier cours de la matière après cette date.
+    pub after: String,
+    /// Autres champs de l'interface, conservés tels quels.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Clone, Serialize)]
+struct Progress<'a> {
+    id: &'a str,
+    step: &'a str,
+    received: usize,
+    total: Option<u64>,
 }
 
 // ---------------------------------------------------------------------------
@@ -73,8 +211,16 @@ fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
 }
 
 fn read_json<T: DeserializeOwned>(app: &AppHandle, name: &str) -> Option<T> {
-    let bytes = fs::read(data_file(app, name).ok()?).ok()?;
-    serde_json::from_slice(&bytes).ok()
+    let path = data_file(app, name).ok()?;
+    let bytes = fs::read(&path).ok()?;
+    match serde_json::from_slice(&bytes) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            // Fichier illisible : on le met de côté plutôt que de l'écraser.
+            let _ = fs::rename(&path, path.with_extension("json.corrompu"));
+            None
+        }
+    }
 }
 
 /// Écriture atomique : fichier temporaire puis renommage, pour ne jamais
@@ -124,6 +270,8 @@ fn error_chain(e: &dyn std::error::Error) -> String {
 }
 
 fn network_error(e: reqwest::Error) -> String {
+    // Le lien est personnel : il ne doit pas apparaître dans les messages d'erreur.
+    let e = e.without_url();
     let detail = error_chain(&e);
     let low = detail.to_lowercase();
     let message = if e.is_timeout() {
@@ -154,9 +302,9 @@ fn http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("Impossible d'initialiser le client réseau : {}", error_chain(&e)))
 }
 
-async fn download_ics(url: &str) -> Result<String, String> {
+async fn download_ics(url: &str, on_progress: impl Fn(usize, Option<u64>)) -> Result<String, String> {
     let client = http_client()?;
-    let response = client.get(url).send().await.map_err(network_error)?;
+    let mut response = client.get(url).send().await.map_err(network_error)?;
     let code = response.status().as_u16();
     if code != 200 {
         return Err(match code {
@@ -167,11 +315,25 @@ async fn download_ics(url: &str) -> Result<String, String> {
         });
     }
 
-    let body = response.text().await.map_err(network_error)?;
+    let total = response.content_length();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(network_error)? {
+        bytes.extend_from_slice(&chunk);
+        if bytes.len() > MAX_ICS_BYTES {
+            return Err("Calendrier trop volumineux.".into());
+        }
+        on_progress(bytes.len(), total);
+    }
+    let body = decode_text(bytes);
     if !body.contains("BEGIN:VCALENDAR") {
         return Err("Lien invalide : cette adresse ne renvoie pas un calendrier .ics.".into());
     }
     Ok(body)
+}
+
+/// UTF-8 (norme iCalendar), sinon Latin-1 pour les vieux serveurs.
+fn decode_text(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect())
 }
 
 // ---------------------------------------------------------------------------
@@ -180,49 +342,138 @@ async fn download_ics(url: &str) -> Result<String, String> {
 
 #[tauri::command]
 fn load_settings(app: AppHandle) -> Settings {
-    read_json(&app, SETTINGS_FILE).unwrap_or_default()
+    let _guard = lock_store();
+    read_json::<Settings>(&app, SETTINGS_FILE).unwrap_or_default().migrate()
 }
 
-/// `None` = conserver la valeur actuelle.
+fn read_cache(app: &AppHandle) -> ScheduleCache {
+    read_json::<StoredCache>(app, CACHE_FILE).map(Into::into).unwrap_or_default()
+}
+
 #[tauri::command]
-fn save_settings(app: AppHandle, url: Option<String>, theme: Option<String>) -> Result<Settings, String> {
-    let mut settings: Settings = read_json(&app, SETTINGS_FILE).unwrap_or_default();
-    if let Some(url) = url {
-        settings.ics_url = Some(normalize_url(&url)?);
-    }
-    if let Some(theme) = theme {
-        settings.theme = if theme == "light" { "light".into() } else { "dark".into() };
-    }
+fn save_settings(app: AppHandle, settings: Settings) -> Result<Settings, String> {
+    let settings = settings.sanitize()?;
+    let _guard = lock_store();
     write_json(&app, SETTINGS_FILE, &settings)?;
+    // Agenda supprimé : son cache est effacé aussi.
+    let mut cache = read_cache(&app);
+    let before = cache.calendars.len();
+    cache.calendars.retain(|id, _| settings.calendars.iter().any(|c| c.id == *id));
+    if cache.calendars.len() != before {
+        write_json(&app, CACHE_FILE, &cache)?;
+    }
     Ok(settings)
 }
 
 #[tauri::command]
-fn load_cached_schedule(app: AppHandle) -> Option<ScheduleCache> {
-    read_json(&app, CACHE_FILE)
+fn load_cached_schedule(app: AppHandle) -> ScheduleCache {
+    let _guard = lock_store();
+    read_cache(&app)
 }
 
 #[tauri::command]
-async fn fetch_schedule(app: AppHandle, url: String) -> Result<ScheduleCache, String> {
+async fn sync_calendar(app: AppHandle, id: String, url: String) -> Result<CalendarCache, String> {
+    if id.trim().is_empty() {
+        return Err("Agenda sans identifiant.".into());
+    }
+    let progress = |step: &str, received: usize, total: Option<u64>| {
+        let _ = app.emit("sync-progress", Progress { id: &id, step, received, total });
+    };
+    progress("connect", 0, None);
     let url = normalize_url(&url)?;
-    let body = download_ics(&url).await?;
+    let body = download_ics(&url, |received, total| progress("download", received, total)).await?;
+    progress("parse", 0, None);
     let courses = ics_parser::parse_calendar(&body)?;
     if courses.is_empty() {
         return Err("Aucun cours trouvé dans ce calendrier.".into());
     }
-    let cache = ScheduleCache { fetched_at: Local::now().fixed_offset(), source_url: url, courses };
+    progress("save", 0, None);
+    let entry = CalendarCache { fetched_at: Local::now().fixed_offset(), source_url: url, courses };
+    let _guard = lock_store();
+    let mut cache = read_cache(&app);
+    cache.calendars.insert(id.clone(), entry.clone());
     write_json(&app, CACHE_FILE, &cache)?;
-    Ok(cache)
+    Ok(entry)
+}
+
+#[tauri::command]
+fn load_homework(app: AppHandle) -> Vec<Homework> {
+    let _guard = lock_store();
+    read_json(&app, HOMEWORK_FILE).unwrap_or_default()
+}
+
+#[tauri::command]
+fn save_homework(app: AppHandle, items: Vec<Homework>) -> Result<(), String> {
+    let _guard = lock_store();
+    write_json(&app, HOMEWORK_FILE, &items)
+}
+
+/// Ouvre « Enregistrer sous ». Retourne `false` si l'utilisateur annule.
+#[tauri::command]
+async fn export_ics(app: AppHandle, content: String) -> Result<bool, String> {
+    let Some(path) = app
+        .dialog()
+        .file()
+        .set_file_name("mze-calendar.ics")
+        .add_filter("Calendrier", &["ics"])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    // Passe par le plugin fs : sur Android, le chemin est une adresse `content://`.
+    let mut options = OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    let mut file = app.fs().open(path, options).map_err(|e| format!("écriture impossible ({e})"))?;
+    file.write_all(content.as_bytes()).map_err(|e| format!("écriture impossible ({e})"))?;
+    Ok(true)
+}
+
+fn check_link(url: &str) -> Result<String, String> {
+    match reqwest::Url::parse(url) {
+        Ok(u) if u.scheme() == "https" => Ok(u.to_string()),
+        _ => Err("Lien invalide.".into()),
+    }
+}
+
+#[tauri::command]
+fn open_link(app: AppHandle, url: String) -> Result<(), String> {
+    app.opener().open_url(check_link(&url)?, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn reset_data(app: AppHandle) -> Result<(), String> {
+    let _guard = lock_store();
+    for name in [SETTINGS_FILE, CACHE_FILE, HOMEWORK_FILE] {
+        let path = data_file(&app, name)?;
+        for file in [path.with_extension("json.corrompu"), path.with_extension("json.tmp"), path] {
+            match fs::remove_file(&file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(format!("suppression impossible ({e})"))
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
+        .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
             load_cached_schedule,
-            fetch_schedule
+            sync_calendar,
+            load_homework,
+            save_homework,
+            export_ics,
+            open_link,
+            reset_data
         ])
         .run(tauri::generate_context!())
         .expect("erreur au lancement de MZE Calendar");
@@ -230,7 +481,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{http_client, normalize_url};
+    use super::*;
 
     #[test]
     fn bundled_certificates_load() {
@@ -243,16 +494,88 @@ mod tests {
         assert!(normalize_url("ftp://x").is_err());
         assert!(normalize_url("").is_err());
     }
+
+    #[test]
+    fn migrates_v0_settings() {
+        let old = r#"{"icsUrl":"https://ade.univ.fr/cal.ics","theme":"light"}"#;
+        let s = serde_json::from_str::<Settings>(old).unwrap().migrate();
+        assert_eq!(s.theme, "light");
+        assert_eq!((s.calendars[0].id.as_str(), s.calendars[0].visible), (MAIN_ID, true));
+        assert_eq!(s.calendars[0].url, "https://ade.univ.fr/cal.ics");
+        assert!(!serde_json::to_string(&s).unwrap().contains("icsUrl"));
+    }
+
+    #[test]
+    fn reads_old_and_new_caches() {
+        let entry = r#"{"fetchedAt":"2026-12-18T10:00:00+04:00","sourceUrl":"https://x.fr/a","courses":[]}"#;
+        let old: ScheduleCache = serde_json::from_str::<StoredCache>(entry).unwrap().into();
+        assert!(old.calendars.contains_key(MAIN_ID));
+        let new = format!(r#"{{"calendars":{{"ami":{entry}}}}}"#);
+        let new: ScheduleCache = serde_json::from_str::<StoredCache>(&new).unwrap().into();
+        assert!(new.calendars.contains_key("ami"));
+    }
+
+    #[test]
+    fn sanitizes_settings() {
+        let raw = r##"{"calendars":[{"id":"a","name":"A","color":"red;x:y","url":"webcal://x.fr/a"}],"theme":"??"}"##;
+        let s = serde_json::from_str::<Settings>(raw).unwrap().sanitize().unwrap();
+        assert_eq!((s.theme.as_str(), s.calendars[0].color.as_str()), ("dark", DEFAULT_COLOR));
+        assert_eq!(s.calendars[0].url, "https://x.fr/a");
+        let bad = r##"{"calendars":[{"id":" ","name":"A","color":"#0A84FF","url":"https://x.fr"}]}"##;
+        assert!(serde_json::from_str::<Settings>(bad).unwrap().sanitize().is_err());
+    }
+
+    #[test]
+    fn homework_round_trips() {
+        let raw = r#"{"id":"1","subject":"R1.01","text":"TP","done":false,"calendarId":"main","after":"2026-12-18T10:00:00.000Z","createdAt":"c","updatedAt":"u"}"#;
+        let h: Homework = serde_json::from_str(raw).unwrap();
+        let back = serde_json::to_value(&h).unwrap();
+        assert_eq!(back, serde_json::from_str::<serde_json::Value>(raw).unwrap());
+    }
+
+    #[test]
+    fn only_opens_https_links() {
+        assert!(check_link("https://www.univ-reunion.fr/").is_ok());
+        for bad in ["http://x.fr", "javascript:alert(1)", "file:///etc/passwd", "x"] {
+            assert!(check_link(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn decodes_latin1() {
+        assert_eq!(decode_text(b"R\xe9seaux".to_vec()), "Réseaux");
+        assert_eq!(decode_text("Réseaux".as_bytes().to_vec()), "Réseaux");
+    }
+
+    /// Un serveur local suffit : téléchargement, progression et absence du lien dans les erreurs.
+    #[tokio::test]
+    async fn downloads_with_progress_and_hides_link() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let (mut c, _) = server.accept().unwrap();
+            let _ = c.read(&mut [0; 2048]);
+            let body = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+            write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+        });
+        let seen = std::cell::Cell::new(0);
+        let body = download_ics(&format!("{base}/secret"), |n, _| seen.set(n)).await.unwrap();
+        assert_eq!(seen.get(), body.len());
+        let err = download_ics("http://127.0.0.1:1/secret", |_, _| {}).await.unwrap_err();
+        assert!(!err.contains("secret"), "{err}");
+    }
 }
 
 #[cfg(test)]
 mod network_tests {
-    /// Test réseau réel (ignoré par défaut) : `cargo test -- --ignored`
+    /// Test réseau réel : `MZE_TEST_ICS_URL=https://… cargo test -- --ignored`
+    /// (aucun lien personnel dans le dépôt)
     #[tokio::test]
     #[ignore]
     async fn downloads_univ_reunion_ade() {
-        let url = "https://emploidutemps.univ-reunion.fr/jsp/custom/modules/plannings/anonymous_cal.jsp?resources=12294&projectId=0&calType=ical&nbWeeks=26";
-        let body = super::download_ics(url).await.expect("téléchargement");
+        let url = std::env::var("MZE_TEST_ICS_URL").expect("définir MZE_TEST_ICS_URL");
+        let body = super::download_ics(&url, |_, _| {}).await.expect("téléchargement");
         let courses = super::ics_parser::parse_calendar(&body).expect("parsing");
         println!("{} cours ; premier : {:?}", courses.len(), courses.first().map(|c| (&c.subject, &c.location, &c.details, c.start)));
         assert!(!courses.is_empty());
