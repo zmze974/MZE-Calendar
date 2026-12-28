@@ -9,6 +9,10 @@ let xml = readFileSync(path, "utf8");
 xml = xml.replace(/\s+android:(allowBackup|dataExtractionRules|fullBackupContent)="[^"]*"/g, "");
 if (xml.split("<application").length !== 2) throw new Error("AndroidManifest.xml : <application> introuvable");
 xml = xml.replace("<application", '<application\n        android:allowBackup="false"\n        android:dataExtractionRules="@xml/data_extraction_rules"');
+// Scanner de QR code : autorisation demandée au moment du scan, appareil photo facultatif.
+if (!xml.includes("android.permission.CAMERA")) {
+  xml = xml.replace("<application", '<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n\n    <application');
+}
 writeFileSync(path, xml);
 
 const domains = ["root", "file", "database", "sharedpref", "external"].map((d) => `        <exclude domain="${d}" path="." />`).join("\n");
@@ -24,6 +28,6 @@ ${domains}
 </data-extraction-rules>
 `);
 
-const forbidden = xml.match(/android\.permission\.(?!INTERNET")[A-Z_]+|com\.google\.android\.gms\.permission\.AD_ID/g);
+const forbidden = xml.match(/android\.permission\.(?!(?:INTERNET|CAMERA)")[A-Z_]+|com\.google\.android\.gms\.permission\.AD_ID/g);
 if (forbidden) throw new Error(`Permission inattendue : ${forbidden.join(", ")}`);
-console.log("Android : sauvegarde cloud désactivée, seule la permission INTERNET est demandée.");
+console.log("Android : sauvegarde cloud désactivée, permissions INTERNET et CAMERA (scan) seulement.");

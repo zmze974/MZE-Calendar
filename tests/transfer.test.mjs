@@ -85,11 +85,12 @@ test("partage groupé : tout le lot tient dans un seul code", () => {
   assert.ok(encodeHomework(lot).length < MAX_CODE);
 });
 
-test("sauvegarde : le volume annuel est repris s'il est valide", () => {
-  const read = (yearHours) => readBackup(makeBackup({ settings: { calendars: [], yearHours }, homework: [], absences: [] })).preferences.yearHours;
-  assert.equal(read(800), 800);
-  assert.equal(read(null), null);
-  for (const bad of [0, 1.5, 9999, "800"]) assert.equal(read(bad), undefined);
+test("sauvegarde : heures par semestre et période, seulement si valides", () => {
+  const read = (s) => readBackup(makeBackup({ settings: { calendars: [], ...s }, homework: [], absences: [] })).preferences;
+  assert.deepEqual(read({ periodHours: { "2026-1": 400, custom: 90, "2026-3": 5, "2026-2": 1.5, x: 9 } }).periodHours, { "2026-1": 400, custom: 90 });
+  const customPeriod = { from: "2026-09-01", to: "2027-01-15" };
+  assert.deepEqual(read({ customPeriod }).customPeriod, customPeriod);
+  for (const bad of [{ from: "2027-01-15", to: "2026-09-01" }, { from: "x", to: "y" }, null, 3]) assert.equal(read({ customPeriod: bad }).customPeriod, undefined);
 });
 
 test("sauvegarde : une absence manuelle fait l'aller-retour sans se doubler", () => {

@@ -888,17 +888,68 @@ label.row { cursor: pointer; }
 .quota.near { --q: var(--warn); }
 .quota.over { --q: var(--danger); }
 .quota + .quota { padding-top: 16px; border-top: 1px solid var(--border); }
-.quota-head, .quota-value, .quota-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
-.quota-head strong { font-size: 15px; font-weight: 600; }
+#absQuotas { display: grid; gap: 16px; }
+.quota-head, .quota-note, .quota-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.quota-head { font-size: 15px; }
+.quota-head strong { font-weight: 600; }
+.quota-head strong span { font-size: 13px; font-weight: 400; color: var(--muted); }
+.quota-value { white-space: nowrap; }
 .quota-level { font-size: 13px; font-weight: 600; color: var(--q); }
-.quota-value { flex-wrap: wrap; font-size: 14px; }
-.quota-value span { color: var(--muted); }
-.quota-value strong { font-weight: 600; }
+.quota-note small { font-size: 13px; color: var(--muted); white-space: nowrap; }
 .quota-bar { display: block; height: 6px; border-radius: 3px; overflow: hidden; background: var(--track); }
 .quota-bar i { display: block; height: 100%; border-radius: 3px; background: var(--q); }
-.quota small, .quota-foot small { font-size: 13px; line-height: 1.4; color: var(--muted); }
-.quota-foot { align-items: center; }
+.quota-foot { align-items: center; font-size: 14px; line-height: 1.4; }
 .quota-foot .text-btn { flex: none; margin-right: -8px; }
+.period-choice { grid-template-columns: 1fr 1fr 1fr; }
+.period-choice span { padding: 6px 2px; font-size: clamp(12px, 3.6vw, 14px); text-align: center; white-space: nowrap; }
+#periodFields { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+#periodFields input { width: 100%; min-width: 0; }
+#absAllDay { margin: 8px 0; }
+#absAllDay[aria-pressed="true"] { background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+
+/* ---------- Scanner un QR code ---------- */
+
+.scan-frame { position: relative; width: min(320px, 100%); aspect-ratio: 1; margin: 8px auto 12px; border-radius: 16px; overflow: hidden; background: #000; }
+.scan-frame video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.scan-frame::after { content: ""; position: absolute; inset: 14%; border: 2px solid rgba(255, 255, 255, .85); border-radius: 14px; pointer-events: none; }
+.scan-frame:has(video[hidden]) { display: none; }
+.scan-status { font-size: 15px; line-height: 1.4; text-align: center; }
+#scanSheet .hint { margin: 6px 0 14px; text-align: center; }
+
+/* ---------- Tuto ADE (images dessinées, teintes neutres d'ADE) ---------- */
+
+.onboarding-tuto { margin-top: 16px; text-align: left; }
+.onboarding-tuto .link-btn { margin: 0 16px 8px; }
+.tuto { list-style: none; margin: 0; padding: 0 16px 16px; display: grid; gap: 16px; max-width: 452px; }
+.faq .tuto p { padding: 8px 0 0; }
+.tuto-screen { display: block; width: 100%; height: auto; border-radius: 10px; stroke: none; }
+.tuto-screen text { font-size: 10px; fill: #3C4048; }
+.tuto-screen .t-title { font-size: 11px; font-weight: 600; }
+.tuto-screen .t-label { font-size: 11px; font-weight: 600; }
+.t-win { fill: #F4F5F7; stroke: #B9BEC8; stroke-width: 1; }
+.t-back { fill: #C9CDD5; }
+.t-line { stroke: #CDD1D9; stroke-width: 1; }
+.t-field, .t-paper { fill: #FFF; stroke: #B9BEC8; stroke-width: 1; }
+.t-btn { fill: #E2E5EA; stroke: #B9BEC8; stroke-width: 1; }
+.t-target { fill: #D6E8FF; stroke: #0A6FE0; }
+.t-icon { stroke: #3C4048; stroke-width: 1.4; }
+.t-a { fill: #A9CBF5; } .t-b { fill: #B5E0BF; } .t-c { fill: #F5D3A0; }
+.t-qr { fill: #111; fill-rule: evenodd; }
+.t-tap { stroke: #0A6FE0; stroke-width: 2.5; }
+.t-cursor { fill: #111; stroke: #FFF; stroke-width: 1; }
+.t-scan { stroke: #0A6FE0; stroke-width: 2; }
+
+/* En boucle : 12 s, 4 s par étape. Les étapes occupent la même case. */
+:root:not(.no-motion) .tuto > li { grid-area: 1 / 1; opacity: 0; animation: tuto-step 12s linear infinite both; }
+:root:not(.no-motion) .tuto > li:nth-child(2) { animation-delay: 4s; }
+:root:not(.no-motion) .tuto > li:nth-child(3) { animation-delay: 8s; }
+.tuto .t-tap { animation: tuto-tap 2s ease-in-out infinite; }
+.tuto .t-cursor { animation: tuto-cursor 2s ease-in-out infinite; }
+.tuto .t-scan { animation: tuto-scan 2s ease-in-out infinite alternate; }
+@keyframes tuto-step { 0% { opacity: 0; } 3%, 31% { opacity: 1; } 34%, 100% { opacity: 0; } }
+@keyframes tuto-tap { 0%, 30% { opacity: .2; } 55%, 80% { opacity: 1; } 100% { opacity: .2; } }
+@keyframes tuto-cursor { 0% { transform: translate(14px, 10px); } 45%, 100% { transform: none; } }
+@keyframes tuto-scan { from { transform: translateY(-34px); } to { transform: translateY(34px); } }
 
 /* ---------- Partage de plusieurs devoirs ---------- */
 

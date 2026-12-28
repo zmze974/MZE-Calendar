@@ -25,7 +25,7 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, FixedOffset, Local};
+use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 use ics_parser::Course;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
@@ -41,7 +41,7 @@ const CRASH_FILE: &str = "crash.json";
 /// Onglets déplaçables de la barre du bas (mobile) : 2 au plus, entre Emploi du temps et Réglages.
 const OPTIONAL_TABS: [&str; 3] = ["homework", "absences", "campus"];
 const MAX_OPTIONAL_TABS: usize = 2;
-const MAX_YEAR_HOURS: u32 = 3000;
+const MAX_PERIOD_HOURS: u32 = 3000;
 /// Identifiant de l'agenda créé à l'onboarding (et lors de la migration v0.0.x).
 const MAIN_ID: &str = "main";
 const DEFAULT_COLOR: &str = "#0A84FF";
@@ -93,13 +93,22 @@ pub struct Settings {
     pub mobile_tabs: Vec<String>,
     /// Sans effet si l'application est compilée sans DSN.
     pub crash_reports: bool,
-    /// Volume horaire annuel saisi à la main ; `None` = calculé depuis l'agenda.
-    pub year_hours: Option<u32>,
+    /// Volumes horaires saisis à la main, par semestre (« 2026-1 ») ou « custom ».
+    pub period_hours: BTreeMap<String, u32>,
+    /// Période personnalisée pour les seuils d'absence.
+    pub custom_period: Option<Period>,
     /// `None` = suivre le réglage du système.
     pub animations: Option<bool>,
     /// Lien unique des versions 0.0.x, converti en agenda par `migrate`.
     #[serde(skip_serializing)]
     ics_url: Option<String>,
+}
+
+/// Jours compris, au format `AAAA-MM-JJ`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Period {
+    pub from: NaiveDate,
+    pub to: NaiveDate,
 }
 
 fn default_true() -> bool {
@@ -118,7 +127,8 @@ impl Default for Settings {
             timezone: "local".into(),
             mobile_tabs: vec!["homework".into(), "campus".into()],
             crash_reports: true,
-            year_hours: None,
+            period_hours: BTreeMap::new(),
+            custom_period: None,
             animations: None,
             ics_url: None,
         }
@@ -150,7 +160,9 @@ impl Settings {
         if self.timezone != "reunion" {
             self.timezone = "local".into();
         }
-        self.year_hours = self.year_hours.filter(|h| (1..=MAX_YEAR_HOURS).contains(h));
+        self.period_hours
+            .retain(|k, h| k.len() <= 10 && (1..=MAX_PERIOD_HOURS).contains(h));
+        self.custom_period = self.custom_period.filter(|p| p.from <= p.to);
         self.mobile_tabs = OPTIONAL_TABS
             .iter()
             .filter(|t| self.mobile_tabs.iter().any(|x| x == *t))
@@ -640,10 +652,11 @@ mod tests {
 
     #[test]
     fn sanitizes_settings() {
-        let raw = r##"{"calendars":[{"id":"a","name":"A","color":"red;x:y","url":"webcal://x.fr/a"}],"theme":"??","yearHours":9000}"##;
+        let raw = r##"{"calendars":[{"id":"a","name":"A","color":"red;x:y","url":"webcal://x.fr/a"}],"theme":"??","periodHours":{"2026-1":9000,"2026-2":400},"customPeriod":{"from":"2026-09-01","to":"2026-08-01"}}"##;
         let s = serde_json::from_str::<Settings>(raw).unwrap().sanitize().unwrap();
         assert_eq!((s.theme.as_str(), s.calendars[0].color.as_str()), ("dark", DEFAULT_COLOR));
-        assert_eq!(s.year_hours, None);
+        assert_eq!(s.period_hours, BTreeMap::from([("2026-2".to_string(), 400)]));
+        assert!(s.custom_period.is_none());
         assert_eq!(s.calendars[0].url, "https://x.fr/a");
         let bad = r##"{"calendars":[{"id":" ","name":"A","color":"#0A84FF","url":"https://x.fr"}]}"##;
         assert!(serde_json::from_str::<Settings>(bad).unwrap().sanitize().is_err());

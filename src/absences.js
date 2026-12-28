@@ -49,12 +49,21 @@ export function filterRecords(records, { filter = "absent", subject = "", since 
     .sort((a, b) => new Date(b.start) - new Date(a.start));
 }
 
-/** Cumul des absences ; les présences ne comptent que dans `present`. */
+/**
+ * Cumul des absences ; les présences ne comptent que dans `present`. Deux cours manqués en même
+ * temps (deux groupes dans l'agenda) comptent une seule fois, comme dans `courseHours`.
+ */
 export function totals(records) {
   const t = { unjustified: 0, justified: 0, total: 0, count: 0, present: 0 };
-  for (const r of records) {
+  let covered = 0;
+  for (const r of [...records].sort((a, b) => new Date(a.start) - new Date(b.start))) {
     if (!isAbsence(r)) { t.present++; continue; }
-    const ms = durationMs(r);
+    let ms = durationMs(r);
+    if (!isManual(r)) { // une saisie libre n'a pas d'heure de début réelle
+      const end = +new Date(r.end);
+      ms = Math.min(ms, Math.max(0, end - covered));
+      covered = Math.max(covered, end);
+    }
     t[r.status] += ms;
     t.total += ms;
     t.count++;
@@ -99,13 +108,21 @@ export function manualRecord({ id, start, hours, subject = "", status }, now = n
   };
 }
 
-// ---------- Volume annuel et seuils ----------
+// ---------- Semestres et seuils ----------
 
-/** Année universitaire : du 1er août au 31 juillet (la rentrée à La Réunion est en août). */
-export function academicYear(day) {
+/**
+ * Semestres de l'année universitaire d'un jour donné. À La Réunion, les cours vont de mi-août à
+ * mi-décembre, puis de mi-janvier à fin juin : on coupe pendant les vacances, sans jour oublié.
+ */
+export function semesters(day) {
   const y = day.getFullYear() - (day.getMonth() < 7 ? 1 : 0);
-  return { from: new Date(y, 7, 1), to: new Date(y + 1, 7, 1) };
+  return [
+    { id: `${y}-1`, n: 1, from: new Date(y, 7, 1), to: new Date(y + 1, 0, 1) },
+    { id: `${y}-2`, n: 2, from: new Date(y + 1, 0, 1), to: new Date(y + 1, 7, 1) },
+  ];
 }
+
+export const currentSemester = (day) => semesters(day).find((s) => day >= s.from && day < s.to);
 
 /** Heures de cours entre deux dates. Deux cours en même temps ne comptent qu'une fois. */
 export function courseHours(courses, { from, to }) {
@@ -121,7 +138,7 @@ export function courseHours(courses, { from, to }) {
 /** Une jauge passe à l'orange à partir de 80 % du seuil. */
 const NEAR = 0.8;
 
-/** Seuils : 5 % d'absences non justifiées, 10 % d'absences au total. Vide si le volume est inconnu. */
+/** Seuils : 5 % d'absences non justifiées, 10 % d'absences au total. `totalMs` : volume du semestre. Vide s'il est inconnu. */
 export function quotas(records, totalMs) {
   if (!(totalMs > 0)) return [];
   const t = totals(records);

@@ -36,16 +36,23 @@
       <form id="onboardingForm" class="card form-card" novalidate="">
         <label for="onboardingUrl">Lien de ton calendrier <span class="muted">(.ics)</span></label>
         <input id="onboardingUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://ade.univ-…/jsp/custom/modules/plannings/…" required="" aria-describedby="onboardingError">
-        <button id="helpBtn" class="link-btn" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"></path></svg>
-          Comment trouver mon lien ?
-        </button>
+        <button class="btn-secondary" type="button" data-scan="onboarding"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h1M16 16v0M16 13v0M13 16h0"></path></svg> Scanner un QR code</button>
+        <button class="text-btn small" type="button" data-scan-image="onboarding">Importer une image de QR code</button>
         <p id="onboardingError" class="error" role="alert"></p>
         <button id="onboardingDownload" class="btn-secondary" type="button" hidden>Télécharger le fichier .ics</button>
         <button id="onboardingSubmit" class="btn-primary" type="submit">Continuer</button>
         <button class="text-btn small" type="button" data-backup-import>J'ai une sauvegarde (.json)</button>
         <button class="text-btn small web-only" type="button" data-ics-import="onboarding">Importer un fichier .ics</button>
       </form>
+
+      <details class="card faq onboarding-tuto">
+        <summary class="row"><span class="row-text">Comment récupérer mon lien ou QR code ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary>
+        <div data-ade-tuto></div>
+      <button id="helpBtn" class="link-btn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"></path></svg>
+        Étapes détaillées et autres logiciels
+      </button>
+      </details>
     </div>
   </main>
 
@@ -185,7 +192,14 @@
       </header>
       <div class="page abs-page">
         <button id="absAddBtn" class="btn-primary abs-add" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg> Ajouter une absence</button>
-        <div id="absQuotas"></div>
+        <section class="card quotas" aria-label="Seuils d'absence du semestre">
+          <div class="segmented period-choice" role="radiogroup" aria-label="Période du calcul">
+            <label><input type="radio" name="absView" value="1"><span>Semestre 1</span></label>
+            <label><input type="radio" name="absView" value="2"><span>Semestre 2</span></label>
+            <label><input type="radio" name="absView" value="custom"><span>Personnalisé</span></label>
+          </div>
+          <div id="absQuotas"></div>
+        </section>
         <div id="absSummary"></div>
         <section class="group" aria-labelledby="absHistoryTitle">
           <h2 id="absHistoryTitle">Historique</h2>
@@ -340,10 +354,10 @@
         <section class="set" aria-labelledby="faqTitle">
           <div class="set-head"><h2 id="faqTitle">Aide &amp; FAQ</h2></div>
           <div class="card list">
-            <details class="faq"><summary class="row"><span class="row-text">Où trouver le lien de mon emploi du temps (.ics) ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Connecte-toi sur ton ENT / ADE (ou l'espace emploi du temps de ton établissement), clique sur <em>Exporter</em> puis copie le lien se terminant par <code>.ics</code> (ou le lien d'abonnement calendrier). Colle-le ensuite dans <strong>Réglages → Agendas</strong>.</p></details>
+            <details class="faq"><summary class="row"><span class="row-text">Où trouver le lien de mon emploi du temps (.ics) ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Connecte-toi sur ton ENT / ADE (ou l'espace emploi du temps de ton établissement), clique sur <em>Exporter</em> puis copie le lien se terminant par <code>.ics</code> (ou le lien d'abonnement calendrier). Colle-le ensuite dans <strong>Réglages → Agendas</strong>, ou touche <strong>Scanner un QR code</strong> si ADE en affiche un.</p><div data-ade-tuto></div></details>
             <details class="faq"><summary class="row"><span class="row-text">Mes cours sont mal placés ou la pause du midi n'apparaît pas, pourquoi ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Certains établissements mettent les vrais horaires dans la description du cours plutôt que sur le créneau. Active <strong>Corriger les horaires</strong> dans <strong>Réglages → Affichage</strong> : l'app découpe automatiquement le cours et affiche la pause du midi.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Mes horaires sont décalés quand je voyage, comment faire ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Dans <strong>Réglages → Affichage → Fuseau horaire</strong>, bascule entre <strong>Heure de La Réunion (UTC+4)</strong> et <strong>Heure locale</strong> selon que tu veux voir les horaires de ton campus ou ceux de ton fuseau actuel.</p></details>
-            <details class="faq"><summary class="row"><span class="row-text">Comment déclarer une absence et suivre les quotas 5 % / 10 % ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Tu peux soit cliquer directement sur un cours dans l'emploi du temps, soit appuyer sur <strong>+&nbsp;Ajouter une absence</strong> dans l'onglet <strong>Absences</strong>. Les jauges 5 % (non justifiées) et 10 % (total) se calculent automatiquement sur ton volume horaire annuel (ajustable manuellement si ton agenda n'affiche pas encore toute l'année).</p></details>
+            <details class="faq"><summary class="row"><span class="row-text">Comment déclarer une absence et suivre les quotas 5 % / 10 % ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Tu peux soit cliquer directement sur un cours dans l'emploi du temps, soit appuyer sur <strong>+&nbsp;Ajouter une absence</strong> dans l'onglet <strong>Absences</strong>. Les jauges 5 % (non justifiées) et 10 % (total) se calculent automatiquement sur les heures de cours du semestre (ajustables manuellement si ton agenda n'affiche pas encore tout le semestre).</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Les seuils 5 % et 10 % sont-ils officiels ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Non, ce sont des repères. Les règles d'assiduité changent selon l'établissement et la formation : vérifie ton règlement des études ou demande au secrétariat. Seul leur relevé fait foi.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Comment ajouter un devoir rapidement ou le partager à ma promo ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Dans <strong>Devoirs</strong>, tape une phrase courte dans la barre du haut (ex. <code>R315 vendredi TP Wireshark</code>) : la matière et la date se remplissent toutes seules. Pour envoyer un ou plusieurs devoirs à tes amis, utilise le bouton <strong>Partager</strong> pour générer un QR code ou un code texte à coller.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Le QR code ne s'affiche pas ou ne se scanne pas, que faire ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Envoie le <strong>code texte</strong> à la place : ton ami le colle dans <strong>Devoirs → Recevoir</strong>. C'est la méthode à utiliser sur iPhone, et quand il y a trop de devoirs pour un QR code lisible.</p></details>
@@ -352,6 +366,7 @@
             <details class="faq"><summary class="row"><span class="row-text">L'application fonctionne-t-elle sans connexion internet ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Oui, à 100 %. Une fois ton emploi du temps chargé, tout reste accessible hors ligne (cours, devoirs, absences). La connexion ne sert qu'à actualiser ton agenda <code>.ics</code>.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Comment transférer mes données sur un nouveau téléphone ou PC ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Va dans <strong>Réglages → Exporter mes données (.json)</strong> pour enregistrer une sauvegarde dans tes Téléchargements, puis importe ce fichier sur ton nouvel appareil. <em>(Ne partage pas ce fichier : il contient ton lien d'agenda.)</em></p></details>
             <details class="faq"><summary class="row"><span class="row-text">Est-ce que mes données personnelles sont collectées ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Non. Zéro compte, zéro pub, zéro serveur : tout reste stocké uniquement sur ton appareil. Les rapports de crash techniques (si activés) sont strictement anonymes et ne contiennent jamais ton agenda, tes devoirs ni tes absences.</p></details>
+            <details class="faq"><summary class="row"><span class="row-text">Pourquoi l'application demande-t-elle l'appareil photo ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Uniquement pour lire le QR code de ton agenda, quand tu touches <strong>Scanner un QR code</strong>. La lecture se fait sur ton appareil : aucune photo n'est enregistrée ni envoyée. Si tu refuses, tout le reste fonctionne : colle le lien ou importe une image du QR code.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Je suis sur iPhone / iPad, comment installer l'application ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Ouvre la version web dans <strong>Safari</strong>, appuie sur le bouton <strong>Partager</strong> (carré avec flèche vers le haut), puis choisis <strong>« Sur l'écran d'accueil »</strong>. Elle fonctionnera ensuite comme une vraie application, même hors ligne.</p></details>
           </div>
         </section>
@@ -378,10 +393,73 @@
             <button id="resetBtn" class="row row-action row-danger" type="button"><span class="row-text"><span>Réinitialiser mes données</span><small>Efface tout sur cet appareil</small></span></button>
           </div>
         </section>
-        <p class="footer muted">MZE Calendar v0.9.0-beta.2 · Open source (MIT)</p>
+        <p class="footer muted">MZE Calendar v0.9.0-beta.3 · Open source (MIT)</p>
       </div>
     </main>
   </div>
+
+  <!-- ============ Tuto ADE en boucle, copié dans chaque [data-ade-tuto] ============
+       Dessiné d'après l'interface d'ADE. Sans animations, les trois étapes s'affichent l'une sous l'autre. -->
+  <template id="adeTuto">
+    <ol class="tuto">
+      <li>
+        <svg class="tuto-screen" viewBox="0 0 320 170" role="img" aria-label="Barre Options en bas d'ADE, icône calendrier avec une flèche">
+          <rect class="t-win" x="1" y="1" width="318" height="168" rx="8"></rect>
+          <path class="t-line" d="M1 28h318M64 28v100M128 28v100M192 28v100M256 28v100M1 128h318"></path>
+          <rect class="t-a" x="70" y="38" width="52" height="34" rx="3"></rect><rect class="t-b" x="134" y="56" width="52" height="46" rx="3"></rect><rect class="t-c" x="198" y="38" width="52" height="28" rx="3"></rect><rect class="t-a" x="262" y="74" width="50" height="40" rx="3"></rect>
+          <text class="t-title" x="12" y="19">Emploi du temps</text>
+          <text class="t-small" x="12" y="153">OPTIONS</text>
+          <rect class="t-btn" x="78" y="136" width="28" height="26" rx="4"></rect><path class="t-icon" d="M86 144h12M86 149h12M86 154h8"></path>
+          <rect class="t-btn t-target" x="114" y="136" width="28" height="26" rx="4"></rect><path class="t-icon" d="M120 143h12v6M120 143v12h6M120 147h12M129 154h8M134 151l3 3-3 3"></path>
+          <rect class="t-btn" x="150" y="136" width="28" height="26" rx="4"></rect><circle class="t-icon" cx="164" cy="149" r="5"></circle>
+          <circle class="t-tap" cx="128" cy="149" r="17"></circle>
+          <path class="t-cursor" d="M139 156l0 15 4-4 3 7 3-1-3-7 5 0z"></path>
+        </svg>
+        <p>Dans la barre <strong>OPTIONS</strong> en bas d'ADE, clique sur l'icône <strong>calendrier + flèche</strong>.</p>
+      </li>
+      <li>
+        <svg class="tuto-screen" viewBox="0 0 320 170" role="img" aria-label="Fenêtre Export ICalendar ou VCalendar, bouton Générer URL">
+          <rect class="t-back" x="1" y="1" width="318" height="168" rx="8"></rect>
+          <rect class="t-win" x="36" y="16" width="248" height="138" rx="8"></rect><path class="t-line" d="M36 42h248"></path>
+          <text class="t-title" x="48" y="33">Export ICalendar ou VCalendar</text>
+          <text class="t-small" x="50" y="64">Du</text><rect class="t-field" x="72" y="52" width="80" height="18" rx="3"></rect><text class="t-small" x="164" y="64">au</text><rect class="t-field" x="186" y="52" width="80" height="18" rx="3"></rect>
+          <circle class="t-icon" cx="56" cy="88" r="5"></circle><text class="t-small" x="68" y="92">ICalendar</text><circle class="t-icon" cx="146" cy="88" r="5"></circle><text class="t-small" x="158" y="92">VCalendar</text>
+          <rect class="t-btn t-target" x="50" y="112" width="96" height="28" rx="5"></rect><text class="t-label" x="98" y="130" text-anchor="middle">Générer URL</text>
+          <rect class="t-btn" x="186" y="112" width="80" height="28" rx="5"></rect><text class="t-label" x="226" y="130" text-anchor="middle">Annuler</text>
+          <rect class="t-tap" x="45" y="107" width="106" height="38" rx="9"></rect>
+          <path class="t-cursor" d="M134 132l0 15 4-4 3 7 3-1-3-7 5 0z"></path>
+        </svg>
+        <p>Dans la fenêtre <strong>Export ICalendar ou VCalendar</strong>, clique sur <strong>Générer URL</strong>.</p>
+      </li>
+      <li>
+        <svg class="tuto-screen" viewBox="0 0 320 170" role="img" aria-label="Lien généré avec son QR code">
+          <rect class="t-back" x="1" y="1" width="318" height="168" rx="8"></rect>
+          <rect class="t-win" x="36" y="12" width="248" height="146" rx="8"></rect><path class="t-line" d="M36 36h248"></path>
+          <text class="t-title" x="48" y="28">URL générée</text>
+          <rect class="t-field" x="50" y="46" width="220" height="20" rx="3"></rect><text class="t-small" x="58" y="60">https://ade…/anonymous_cal.jsp?…</text>
+          <rect class="t-paper" x="120" y="74" width="80" height="78" rx="4"></rect>
+          <path class="t-qr" d="M128 81h20v20h-20zM132 85v12h12V85zM172 81h20v20h-20zM176 85v12h12V85zM128 125h20v20h-20zM132 129v12h12v-12zM135 88h6v6h-6zM179 88h6v6h-6zM135 132h6v6h-6zM153 81h5v5h-5zM161 86h6v5h-6zM153 94h9v5h-9zM128 106h6v5h-6zM139 109h10v5h-10zM154 105h6v9h-6zM165 108h12v5h-12zM183 105h9v6h-9zM153 120h8v6h-8zM166 118h6v10h-6zM177 121h9v5h-9zM154 132h10v5h-10zM170 134h8v11h-8zM184 131h8v6h-8zM155 141h8v4h-8zM184 141h6v4h-6z"></path>
+          <rect class="t-tap" x="113" y="68" width="94" height="90" rx="10"></rect>
+          <path class="t-scan" d="M116 113h88"></path>
+        </svg>
+        <p><strong>Copie l'URL</strong> ou <strong>scanne le QR code</strong> affiché, puis valide dans l'app.</p>
+      </li>
+    </ol>
+  </template>
+
+  <!-- ============ Scanner un QR code ============ -->
+  <input id="qrFile" type="file" accept="image/png,image/jpeg,image/webp,image/*" hidden>
+  <dialog id="scanSheet" class="sheet" aria-labelledby="scanTitle" closedby="any">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <header class="sheet-header">
+      <h1 id="scanTitle">Scanner un QR code</h1>
+      <form method="dialog"><button class="text-btn" value="close">Annuler</button></form>
+    </header>
+    <div class="scan-frame"><video id="scanVideo" muted playsinline></video></div>
+    <p id="scanStatus" class="scan-status" role="status"></p>
+    <p class="hint">L'image est lue sur ton appareil. Aucune photo n'est enregistrée ni envoyée.</p>
+    <button class="btn-secondary" type="button" data-scan-image="">Importer une image de QR code</button>
+  </dialog>
 
   <!-- ============ Ajout / modification d'un agenda ============ -->
   <dialog id="calEditor" class="sheet" aria-labelledby="calEditorTitle" closedby="any">
@@ -395,6 +473,8 @@
       <input id="calName" type="text" maxlength="40" autocomplete="off" placeholder="Ex. Léa, Groupe TD2…">
       <label for="calUrl">Lien .ics</label>
       <input id="calUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…" aria-describedby="calError">
+      <button class="btn-secondary" type="button" data-scan="editor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"></path><path d="M8 8h3v3H8zM13 8h3v3h-3zM8 13h3v3H8zM13 13h1M16 16v0M16 13v0M13 16h0"></path></svg> Scanner un QR code</button>
+      <button class="text-btn small" type="button" data-scan-image="editor">Importer une image de QR code</button>
       <button id="calDownload" class="btn-secondary" type="button" hidden>Télécharger le fichier .ics</button>
       <button class="btn-secondary web-only" type="button" data-ics-import="editor">Importer un fichier .ics</button>
       <p id="calFile" class="hint web-only"></p>
@@ -500,6 +580,7 @@
       </div>
       <div id="absCourses">
         <p id="absCoursesHint" class="hint"></p>
+        <button id="absAllDay" class="btn-secondary" type="button" aria-pressed="false" hidden></button>
         <ul id="absCourseList" class="receive-list" aria-label="Cours de ce jour"></ul>
       </div>
       <div id="absFree" class="abs-free" hidden>
@@ -519,12 +600,16 @@
   <dialog id="hoursSheet" class="sheet" aria-labelledby="hoursTitle" closedby="any">
     <div class="sheet-handle" aria-hidden="true"></div>
     <header class="sheet-header">
-      <h1 id="hoursTitle">Volume horaire annuel</h1>
+      <h1 id="hoursTitle">Heures du semestre</h1>
       <form method="dialog"><button class="text-btn" value="cancel">Annuler</button></form>
     </header>
     <p id="hoursInfo" class="help-intro"></p>
     <form id="hoursForm" class="card form-card" novalidate>
-      <label for="hoursInput">Heures de cours sur l'année</label>
+      <div id="periodFields" class="quick-preview" hidden>
+        <label class="quick-field"><span>Du</span><input id="periodFrom" type="date"></label>
+        <label class="quick-field"><span>Au</span><input id="periodTo" type="date"></label>
+      </div>
+      <label for="hoursInput">Heures de cours sur la période</label>
       <input id="hoursInput" type="text" inputmode="numeric" maxlength="4" autocomplete="off" aria-describedby="hoursError">
       <p id="hoursError" class="error" role="alert"></p>
       <button class="btn-primary" type="submit">Enregistrer</button>

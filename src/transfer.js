@@ -16,9 +16,13 @@ export const OPTIONAL_TABS = ["homework", "absences", "campus"];
 export const FILE_URL = "local:";
 export const isFileUrl = (url) => typeof url === "string" && url.startsWith(FILE_URL) && url.length > FILE_URL.length;
 
-/** Volume horaire annuel saisi à la main, en heures (`null` = calcul automatique). */
-export const MAX_YEAR_HOURS = 3000;
-export const validYearHours = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_YEAR_HOURS;
+/** Volumes horaires saisis à la main : « 2026-1 » (année, semestre) ou « custom » → heures. */
+export const MAX_PERIOD_HOURS = 3000;
+export const validPeriodHours = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_PERIOD_HOURS;
+export const cleanPeriodHours = (v) => Object.fromEntries(Object.entries(isObject(v) ? v : {})
+  .filter(([k, n]) => /^(\d{4}-[12]|custom)$/.test(k) && validPeriodHours(n)).slice(-20));
+/** Période choisie à la main, bornes comprises, ou null. */
+export const cleanPeriod = (v) => (isObject(v) && parseDay(v.from) && parseDay(v.to) && v.from <= v.to ? { from: v.from, to: v.to } : null);
 
 const LIMITS = { calendars: 50, homework: 5000, absences: 20_000 };
 
@@ -118,7 +122,8 @@ function readPreferences(s) {
   if (["local", "reunion"].includes(s.timezone)) out.timezone = s.timezone;
   for (const k of ["hidePast", "showWeekend", "lowData", "fixTimes"]) if (typeof s[k] === "boolean") out[k] = s[k];
   if (s.animations === null || typeof s.animations === "boolean") out.animations = s.animations;
-  if (s.yearHours === null || validYearHours(s.yearHours)) out.yearHours = s.yearHours;
+  if (isObject(s.periodHours)) out.periodHours = cleanPeriodHours(s.periodHours);
+  if (cleanPeriod(s.customPeriod)) out.customPeriod = cleanPeriod(s.customPeriod);
   if (Array.isArray(s.mobileTabs)) out.mobileTabs = OPTIONAL_TABS.filter((t) => s.mobileTabs.includes(t)).slice(0, 2);
   return out;
 }

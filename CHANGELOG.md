@@ -3,7 +3,18 @@
 Toutes les évolutions notables de MZE Calendar sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié] — 0.9.0-beta.2
+## [Non publié] — 0.9.0-beta.3
+
+### Nouveau
+- Absences : seuils calculés par semestre (Semestre 1, Semestre 2 ou période personnalisée), avec les heures restantes. Le volume annuel saisi dans la beta.2 n'est pas repris.
+- Ajout d'absence : bouton « Toute la journée » avec la durée réelle des cours ; la plage couverte par l'agenda est indiquée quand un jour est vide.
+- Agendas : scan du QR code d'ADE avec l'appareil photo ou depuis une image, entièrement sur l'appareil. Android : permission `CAMERA`, demandée seulement au moment du scan.
+- Tuto animé « Comment récupérer mon lien ou QR code ? » à l'accueil et dans la FAQ.
+
+### Modifié
+- Deux cours manqués en même temps comptent une seule fois dans les cumuls.
+
+## 0.9.0-beta.2
 
 ### Nouveau
 - Suppression d'un devoir ou d'une absence annulable pendant 5 secondes.

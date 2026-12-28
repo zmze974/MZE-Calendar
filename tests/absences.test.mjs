@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { academicYear, bySubject, courseHours, filterRecords, findRecord, isManual, makeRecord, manualRecord, NO_SUBJECT, parseHours, quotas, setRecord, totals } from "../src/absences.js";
+import { bySubject, courseHours, currentSemester, filterRecords, findRecord, isManual, makeRecord, manualRecord, NO_SUBJECT, parseHours, quotas, semesters, setRecord, totals } from "../src/absences.js";
 
 const H = 3_600_000;
 const key = (s) => s.toLowerCase().replace(/ (cm|td|tp)$/, "");
@@ -65,19 +65,43 @@ test("ajout manuel : durée, matière facultative, motif jamais demandé", () =>
   assert.equal(manualRecord({ id: "y", start, hours: 1, subject: " Anglais ", status: "justified" }).subject, "Anglais");
 });
 
-test("année universitaire : d'août à juillet", () => {
-  assert.equal(academicYear(new Date(2026, 9, 10)).from.getFullYear(), 2026);
-  assert.equal(academicYear(new Date(2027, 6, 31)).from.getFullYear(), 2026);
-  assert.equal(academicYear(new Date(2027, 7, 1)).from.getFullYear(), 2027);
+test("semestres : aucun jour oublié, août ouvre une nouvelle année", () => {
+  const id = (y, m, d) => currentSemester(new Date(y, m - 1, d)).id;
+  assert.deepEqual([id(2026, 8, 17), id(2026, 12, 15), id(2027, 1, 18), id(2027, 6, 30), id(2027, 8, 1)], ["2026-1", "2026-1", "2026-2", "2026-2", "2027-1"]);
+  const [s1, s2] = semesters(new Date(2026, 9, 10));
+  assert.equal(+s1.to, +s2.from);
+});
+
+test("seuils par semestre : 427 h donnent 21 h 21 et 42 h 42", () => {
+  const [s1, s2] = semesters(new Date(2027, 2, 1));
+  const c = (y, m, d, h1, h2) => ({ s: new Date(y, m - 1, d, h1), e: new Date(y, m - 1, d, h2) });
+  const courses = [c(2026, 10, 12, 8, 12), c(2027, 1, 20, 8, 10), c(2027, 6, 17, 8, 11)];
+  assert.deepEqual([courseHours(courses, s1).ms / H, courseHours(courses, s2).ms / H], [4, 5]);
+  const [five, ten] = quotas([rec("a", "S", 10, 2, "unjustified")], 427 * H);
+  assert.deepEqual([five.limitMs, ten.limitMs].map((ms) => Math.round(ms / 60_000)), [21 * 60 + 21, 42 * 60 + 42]);
+  assert.equal(five.percent.toFixed(1), "0.5");
+});
+
+test("toute la journée : durée exacte, un seul créneau ne compte que lui", () => {
+  const c = (id, h1, h2) => ({ key: id, session: id, cal: { id: "main" }, subject: id, s: new Date(2026, 9, 12, h1), e: new Date(2026, 9, 12, h2) });
+  const day = [c("a", 8, 10), c("b", 10, 12), c("c", 13, 14), c("autre groupe", 8, 10)];
+  const add = (list) => list.reduce((l, x) => setRecord(l, x, "unjustified", x), []);
+  const all = { from: -Infinity, to: Infinity };
+  assert.equal(courseHours(day, all).ms, 5 * H);
+  assert.equal(totals(add(day)).total, 5 * H);
+  assert.equal(totals(add([day[1]])).total, 2 * H);
+  const free = manualRecord({ id: "x", start: new Date(2026, 9, 12, 12), hours: 2, status: "unjustified" });
+  assert.equal(totals([free]).total, 2 * H);
+  assert.equal(totals([...add(day), free]).total, 7 * H);
 });
 
 test("volume horaire : ni doublons, ni journées entières, ni autre année", () => {
   const c = (day, h1, h2, o) => ({ s: new Date(2026, 9, day, h1), e: new Date(2026, 9, day, h2), ...o });
   const old = { s: new Date(2026, 5, 1, 8), e: new Date(2026, 5, 1, 10) };
-  const { ms, first, last } = courseHours([c(12, 10, 12), c(10, 8, 10), c(10, 9, 11), c(10, 8, 10), c(11, 0, 24, { allDay: true }), old], academicYear(new Date(2026, 9, 10)));
+  const { ms, first, last } = courseHours([c(12, 10, 12), c(10, 8, 10), c(10, 9, 11), c(10, 8, 10), c(11, 0, 24, { allDay: true }), old], semesters(new Date(2026, 9, 10))[0]);
   assert.equal(ms / H, 5);
   assert.deepEqual([first.getDate(), last.getDate()], [10, 12]);
-  assert.equal(courseHours([], academicYear(new Date())).ms, 0);
+  assert.equal(courseHours([], currentSemester(new Date())).ms, 0);
 });
 
 test("seuils 5 % (non justifiées) et 10 % (total)", () => {

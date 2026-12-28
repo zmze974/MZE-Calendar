@@ -27,3 +27,11 @@ test("HTML : toutes les balises et tous les attributs des gabarits sont autoris�
   for (const [, tag] of code.matchAll(/<([a-z][a-z0-9]*)[\s>/]/g)) assert.ok(tags.has(tag), `balise ${tag}`);
   for (const [, name] of code.matchAll(/ ([a-zA-Z][\w-]*)="/g)) assert.ok(attrs.has(name.toLowerCase()) || /^(aria|data)-/.test(name), `attribut ${name}`);
 });
+
+test("appareil photo : demandé seulement par le scan, jamais à l'ouverture", () => {
+  const app = readFileSync(new URL("../src/app.js", import.meta.url), "utf8");
+  assert.doesNotMatch(app, /getUserMedia/);
+  assert.doesNotMatch(app, /^import .*qr-scan/m);
+  assert.equal(app.match(/scanCamera\(/g).length, 1);
+  assert.match(app, /data-scan\]"\)\) \{\s+btn\.addEventListener\("click"/);
+});

@@ -4,7 +4,7 @@
 import { parseCalendar, localIso } from "./ics-parser.js";
 import { SENTRY_DSN } from "./config.js";
 import { beforeSend, envelope, parseDsn } from "./diagnostics.js";
-import { OPTIONAL_TABS, isFileUrl, validYearHours } from "./transfer.js";
+import { OPTIONAL_TABS, cleanPeriod, cleanPeriodHours, isFileUrl } from "./transfer.js";
 
 // GitHub Pages partage le même stockage entre tous les sites d'un compte : nom explicite.
 const DB_NAME = "mze-calendar";
@@ -44,7 +44,7 @@ const updateCache = (change) => transaction("readwrite", (s) => {
 });
 
 const DEFAULTS = { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, fixTimes: false,
-  timezone: "local", mobileTabs: ["homework", "campus"], animations: null, crashReports: true, yearHours: null };
+  timezone: "local", mobileTabs: ["homework", "campus"], animations: null, crashReports: true, periodHours: {}, customPeriod: null };
 
 export function normalizeUrl(raw) {
   if (isFileUrl(raw)) return raw;
@@ -66,7 +66,7 @@ function sanitize(s) {
     timezone: s.timezone === "reunion" ? "reunion" : "local",
     hidePast: !!s.hidePast, showWeekend: !!s.showWeekend, lowData: !!s.lowData, fixTimes: !!s.fixTimes, crashReports: s.crashReports !== false,
     mobileTabs: OPTIONAL_TABS.filter((t) => s.mobileTabs?.includes(t)).slice(0, 2),
-    yearHours: validYearHours(s.yearHours) ? s.yearHours : null,
+    periodHours: cleanPeriodHours(s.periodHours), customPeriod: cleanPeriod(s.customPeriod),
     animations: typeof s.animations === "boolean" ? s.animations : null,
   };
 }

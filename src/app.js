@@ -3,14 +3,14 @@ import { invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform
 import { setHtml } from "./dom.js";
 import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
 import { buildIcs } from "./ics-export.js";
-import { MAX_MANUAL_HOURS, STATUS, academicYear, bySubject, courseHours, durationMs, filterRecords, findRecord, isAbsence, isManual, manualRecord, parseHours, quotas, setRecord, totals } from "./absences.js";
+import { MAX_MANUAL_HOURS, STATUS, currentSemester, semesters, bySubject, courseHours, durationMs, filterRecords, findRecord, isAbsence, isManual, manualRecord, parseHours, quotas, setRecord, totals } from "./absences.js";
 import { isoDay, parseDay, parseQuick } from "./quick-add.js";
 import { UNDO_MS, takeOut } from "./undo.js";
-import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, MAX_YEAR_HOURS, validYearHours, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
+import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, MAX_PERIOD_HOURS, validPeriodHours, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-const VERSION = "0.9.0-beta.2"; // vérifié par tests/version.test.mjs
+const VERSION = "0.9.0-beta.3"; // vérifié par tests/version.test.mjs
 const PRIVACY_URL = "https://zmze974.github.io/MZE-Calendar/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
@@ -48,7 +48,7 @@ const els = Object.fromEntries([
   "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
   "hwView", "hwCount", "hwTitle", "hwBadge",
   "mirrorTabs", "absAddBtn", "absQuotas", "absSheet", "absForm", "absDay", "absCourses", "absCoursesHint", "absCourseList", "absFree", "absHours", "absFreeSubject", "absSubjects", "absJustified", "absError", "absSave",
-  "hoursSheet", "hoursInfo", "hoursForm", "hoursInput", "hoursError", "hoursAuto",
+  "absAllDay", "hoursSheet", "hoursTitle", "periodFields", "periodFrom", "periodTo", "scanSheet", "scanVideo", "scanStatus", "qrFile", "adeTuto", "hoursInfo", "hoursForm", "hoursInput", "hoursError", "hoursAuto",
   "absTitle", "absCount", "absSummary", "absHistory", "absFilter", "absSubject", "absPeriod",
   "absGroup", "absReasonRow", "absReason", "absClear",
   "quickForm", "quickInput", "quickPreview", "quickSubject", "quickDay", "quickText", "quickWhen", "hwShareAll", "hwImportBtn", "hwShareRow", "hwSelectBar", "hwSelectAll", "hwSelectCancel", "hwSelectShare", "courseHw",
@@ -64,7 +64,7 @@ const els = Object.fromEntries([
 ].map((id) => [id, $(id)]));
 
 const state = {
-  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"], yearHours: null },
+  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"], periodHours: {}, customPeriod: null },
   offline: !navigator.onLine,
   cache: { calendars: {} },
   courses: [],          // cours des agendas visibles, triés
@@ -102,6 +102,8 @@ const fmtTitle = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numer
 const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 const fmtMonthName = new Intl.DateTimeFormat("fr-FR", { month: "long" });
 const fmtShortDate = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit" });
+const fmtShort = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
+const fmtLong = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const fmtPercent = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const fmtDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
 
@@ -1318,10 +1320,11 @@ function courseFromRecord(r) {
 }
 
 function renderAbsences() {
-  renderQuotas();
-  const t = totals(state.absences);
-  els.absCount.textContent = t.count ? plural(t.count, "absence") : "Aucune absence";
-  const subjects = bySubject(state.absences, subjectKey);
+  const v = absenceView();
+  renderQuotas(v);
+  const t = totals(v.records);
+  els.absCount.textContent = `${t.count ? plural(t.count, "absence") : "Aucune absence"} · ${v.label.toLowerCase()}`;
+  const subjects = bySubject(v.records, subjectKey);
   const max = subjects[0]?.total || 1;
   setHtml(els.absSummary, `
     <dl class="card abs-totals">
@@ -1376,87 +1379,175 @@ els.absHistory.addEventListener("click", (e) => {
 
 // ---------- Seuils 5 % / 10 % ----------
 
-/** Volume annuel : saisi à la main, sinon calculé sur le premier agenda (les autres peuvent être ceux d'amis). */
-function yearVolume() {
-  const year = academicYear(nowWall());
-  const cal = state.settings.calendars[0];
-  const auto = courseHours(cal ? coursesOf(cal) : [], year);
-  const manual = state.settings.yearHours;
-  return { year, cal, auto, manual, ms: manual ? manual * 3_600_000 : auto.ms };
+const mainCal = () => state.settings.calendars[0];
+let absView = null; // "1", "2" ou "custom" ; null = la période du jour
+
+/** Période du calcul : son volume d'heures (premier agenda seulement) et ses absences. */
+function absenceView() {
+  const now = nowWall(), custom = state.settings.customPeriod;
+  const own = custom && { id: "custom", from: parseDay(custom.from), to: addDays(parseDay(custom.to), 1) };
+  const current = own && now >= own.from && now < own.to ? own : currentSemester(now);
+  const period = absView === "custom" && own ? own : absView && absView !== "custom" ? semesters(now)[Number(absView) - 1] : current;
+  const label = period.id === "custom" ? "Période personnalisée" : period.id === currentSemester(now).id ? "Semestre en cours" : `Semestre ${period.n}`;
+  return { ...measure(period), label, choice: period.n ? String(period.n) : "custom",
+    records: state.absences.filter((r) => { const s = wall(r.start); return s >= period.from && s < period.to; }) };
+}
+
+function measure(period) {
+  const auto = courseHours(mainCal() ? coursesOf(mainCal()) : [], period);
+  const manual = state.settings.periodHours?.[period.id] ?? null;
+  return { period, auto, manual, ms: manual ? manual * 3_600_000 : auto.ms };
 }
 
 const fmtHours = (ms) => (ms >= 60_000 ? fmtDuration(ms) : "0 h");
 const LEVELS = { ok: "OK", near: "Proche du seuil", over: "Seuil dépassé" };
 
-function renderQuotas() {
-  const v = yearVolume();
-  const inYear = state.absences.filter((r) => { const s = wall(r.start); return s >= v.year.from && s < v.year.to; });
-  const gauges = quotas(inYear, v.ms).map((q) => `
+function renderQuotas(v) {
+  for (const r of document.querySelectorAll('input[name="absView"]')) r.checked = r.value === v.choice;
+  const range = v.period.id === "custom" ? [v.period.from, addDays(v.period.to, -1)] : v.auto.ms ? [v.auto.first, v.auto.last] : null;
+  const dates = range ? ` (du ${fmtShort.format(range[0])} au ${fmtShort.format(range[1])})` : "";
+  const basis = v.ms ? `${v.label} — calculé sur ${fmtHours(v.ms).replace(/ /g, "\u00a0")}${v.manual ? " ajustées à la main" : dates}`
+    : `${v.label} — aucun cours trouvé dans ton agenda. Indique le nombre d'heures pour voir les seuils.`;
+  setHtml(els.absQuotas, `<div class="quota-foot"><p>${esc(basis)}</p>
+    <button type="button" class="text-btn small" data-hours="">${v.ms ? "Ajuster" : "Indiquer"}</button></div>` + quotas(v.records, v.ms).map((q) => `
     <div class="quota ${q.level}">
-      <p class="quota-head"><strong>Seuil ${q.limit} %</strong><span class="quota-level">${LEVELS[q.level]}</span></p>
-      <p class="quota-value"><span>${q.limit === 5 ? "Absences non justifiées" : "Total des absences"}</span>
-        <strong>${fmtHours(q.ms)} / ${fmtHours(q.totalMs)} — ${fmtPercent.format(q.percent)} %</strong></p>
+      <p class="quota-head"><strong>Seuil ${q.limit} % <span>(${q.limit === 5 ? "non justifiées" : "total absences"})</span></strong>
+        <strong class="quota-value">${fmtHours(q.ms)} / ${fmtHours(q.limitMs)}</strong></p>
       <span class="quota-bar" aria-hidden="true"><i data-css="width:${Math.min(100, q.percent / q.limit * 100).toFixed(1)}%"></i></span>
-      <small>${q.level === "over" ? `${fmtHours(q.ms - q.limitMs)} au-dessus du seuil (${fmtHours(q.limitMs)})` : `Reste ${fmtHours(q.leftMs)} avant le seuil (${fmtHours(q.limitMs)})`}</small>
-    </div>`).join("");
-  const source = v.manual ? "Volume annuel saisi à la main."
-    : v.auto.ms ? `Calculé sur « ${v.cal.name} », du ${fmtDay.format(v.auto.first)} au ${fmtDay.format(v.auto.last)}. Ajuste-le si l'agenda ne couvre pas toute l'année.`
-      : "Aucun cours trouvé cette année : indique ton volume annuel pour voir les seuils.";
-  setHtml(els.absQuotas, `<section class="card quotas" aria-label="Seuils d'absence">${gauges}
-    <div class="quota-foot"><small>${esc(source)}</small><button type="button" class="text-btn small" data-hours="">${v.ms ? "Ajuster" : "Indiquer"}</button></div></section>`);
+      <p class="quota-note"><span class="quota-level">${LEVELS[q.level]}${q.level === "over" ? "" : ` · reste ${fmtHours(q.leftMs)}`}</span>
+        <small>${fmtPercent.format(q.percent)} % sur ${q.limit} % max</small></p>
+    </div>`).join(""));
 }
 
-els.absQuotas.addEventListener("click", (e) => {
-  if (!e.target.closest("[data-hours]")) return;
-  const v = yearVolume();
-  els.hoursInfo.textContent = v.auto.ms
-    ? `Ton agenda contient ${fmtDuration(v.auto.ms)} de cours pour cette année universitaire (août à juillet).`
-    : "Ton agenda ne contient pas de cours pour cette année universitaire (août à juillet).";
-  els.hoursInput.value = v.manual ?? (Math.round(v.auto.ms / 3_600_000) || "");
-  els.hoursError.textContent = "";
-  els.hoursAuto.hidden = !v.manual;
-  els.hoursSheet.showModal();
-});
+for (const radio of document.querySelectorAll('input[name="absView"]')) {
+  radio.addEventListener("change", () => {
+    if (radio.value === "custom" && !state.settings.customPeriod) { renderAbsences(); openHours(true); return; }
+    absView = radio.value;
+    renderAbsences();
+  });
+}
 
-async function saveYearHours(hours) {
+// ---------- Ajuster la période et ses heures ----------
+
+let hoursFor = null;     // période en cours de réglage
+let hoursEdited = false; // l'utilisateur a changé le nombre proposé
+
+const autoHours = (m) => Math.round(m.auto.ms / 3_600_000);
+
+function openHours(custom) {
+  const v = absenceView();
+  hoursFor = custom ? "custom" : v.period;
+  const { from, to } = custom && v.period.id !== "custom" ? currentSemester(nowWall()) : v.period;
+  els.periodFields.hidden = !custom;
+  els.periodFrom.value = isoDay(from);
+  els.periodTo.value = isoDay(addDays(to, -1));
+  els.hoursTitle.textContent = custom ? "Période personnalisée" : `Heures du semestre ${v.period.n}`;
+  hoursEdited = false;
+  fillHours();
+  els.hoursSheet.showModal();
+}
+
+function editedPeriod() {
+  if (hoursFor !== "custom") return hoursFor;
+  const from = parseDay(els.periodFrom.value), to = parseDay(els.periodTo.value);
+  return from && to && from <= to ? { id: "custom", from, to: addDays(to, 1) } : null;
+}
+
+function fillHours() {
+  const period = editedPeriod();
+  els.hoursError.textContent = "";
+  if (!period) { els.hoursInfo.textContent = "Choisis une date de début et une date de fin."; return; }
+  const m = measure(period);
+  els.hoursInfo.textContent = m.auto.ms
+    ? `Ton agenda contient ${fmtDuration(m.auto.ms)} de cours, du ${fmtLong.format(m.auto.first)} au ${fmtLong.format(m.auto.last)}. Change ce nombre s'il manque des cours.`
+    : "Ton agenda ne contient pas de cours sur cette période. Indique le nombre d'heures prévu.";
+  if (!hoursEdited) els.hoursInput.value = m.manual ?? (autoHours(m) || "");
+  els.hoursAuto.hidden = !m.manual;
+}
+
+async function saveHours(hours) {
+  const period = editedPeriod();
+  if (!period) { els.hoursError.textContent = "La date de fin doit suivre la date de début."; els.periodTo.focus(); return; }
+  if (hours !== null && !validPeriodHours(hours)) {
+    els.hoursError.textContent = `Indique un nombre d'heures entre 1 et ${MAX_PERIOD_HOURS}.`;
+    els.hoursInput.focus();
+    return;
+  }
+  // Le nombre proposé, laissé tel quel, reste un calcul automatique.
+  const keep = hours !== null && hours !== autoHours(measure(period));
+  if (period.id === "custom") absView = "custom";
   els.hoursSheet.close();
-  await changeSettings((s) => { s.yearHours = hours; });
+  await changeSettings((s) => {
+    const { [period.id]: _, ...others } = s.periodHours ?? {};
+    s.periodHours = keep ? { ...others, [period.id]: hours } : others;
+    if (period.id === "custom") s.customPeriod = { from: els.periodFrom.value, to: els.periodTo.value };
+  });
   renderAbsences();
 }
+
+els.absQuotas.addEventListener("click", (e) => { if (e.target.closest("[data-hours]")) openHours(absenceView().period.id === "custom"); });
+els.hoursInput.addEventListener("input", () => { hoursEdited = true; });
+for (const el of [els.periodFrom, els.periodTo]) el.addEventListener("change", fillHours);
 els.hoursForm.addEventListener("submit", (e) => {
   e.preventDefault();
-  const hours = /^\d+$/.test(els.hoursInput.value.trim()) ? Number(els.hoursInput.value) : NaN;
-  if (!validYearHours(hours)) { els.hoursError.textContent = `Indique un nombre d'heures entre 1 et ${MAX_YEAR_HOURS}.`; els.hoursInput.focus(); return; }
-  saveYearHours(hours);
+  const text = els.hoursInput.value.trim();
+  saveHours(/^\d+$/.test(text) ? Number(text) : NaN);
 });
-els.hoursAuto.addEventListener("click", () => saveYearHours(null));
+els.hoursAuto.addEventListener("click", () => saveHours(null));
 
 // ---------- Ajouter une absence ----------
 
 const absMode = () => document.querySelector('input[name="absMode"]:checked').value;
 let absCourses = []; // cours proposés pour le jour choisi
 
+/** Heures réelles d'un groupe de cours ; deux cours en même temps comptent une fois. */
+const spanMs = (courses) => courseHours(courses, { from: -Infinity, to: Infinity }).ms;
+
+/** Cours comptés par « Toute la journée » : ceux du premier agenda, sauf s'il n'en a pas ce jour-là. */
+function wholeDay() {
+  const mine = absCourses.filter((x) => x.c.cal.id === mainCal()?.id);
+  return mine.length ? mine : absCourses;
+}
+
+function agendaRange() {
+  const { first, last } = courseHours(state.courses, { from: -Infinity, to: Infinity });
+  return first ? `ton agenda couvre du ${fmtLong.format(first)} au ${fmtLong.format(last)}` : "ton agenda ne contient aucun cours";
+}
+
+els.absAllDay.addEventListener("click", () => {
+  const open = wholeDay().filter((x) => !x.already);
+  const on = !open.every((x) => x.checked);
+  for (const x of open) x.checked = on;
+  for (const box of els.absCourseList.querySelectorAll("[data-i]:not(:disabled)")) box.checked = absCourses[Number(box.dataset.i)].checked;
+  renderAbsSave();
+});
+
 function renderAbsCourses() {
   const day = parseDay(els.absDay.value);
   absCourses = (day ? state.byDay.get(dayKey(day)) ?? [] : []).filter((c) => !c.allDay)
     .map((c) => { const mark = absenceOf(c); return { c, mark, already: !!mark && isAbsence(mark), checked: false }; });
   els.absCoursesHint.textContent = !day ? "Choisis d'abord une date."
-    : absCourses.length ? "Coche les cours manqués." : "Aucun cours ce jour-là dans ton agenda. Utilise la saisie libre.";
+    : absCourses.length ? "Coche les cours manqués, ou choisis toute la journée." : `Aucun cours trouvé ce jour-là — ${agendaRange()}. Utilise la saisie libre.`;
   setHtml(els.absCourseList, absCourses.map(({ c, mark, already }, i) => {
     const note = already ? " · déjà noté absent" : mark ? " · noté présent" : "";
     return `<li><label class="receive-item"><input type="checkbox" data-i="${i}" ${already ? "checked disabled" : ""}>
-      <span class="row-text"><span>${esc(c.subject)}</span><small>${esc(`${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}${note}`)}</small></span></label></li>`;
+      <span class="row-text"><span>${esc(c.subject)}</span><small>${esc(`${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}${c.cal.id !== mainCal()?.id ? ` · ${c.cal.name}` : ""}${note}`)}</small></span></label></li>`;
   }).join(""));
   renderAbsSave();
 }
 
 function renderAbsSave() {
   const free = absMode() === "free";
-  const n = absCourses.filter((x) => x.checked).length;
+  const picked = absCourses.filter((x) => x.checked).map((x) => x.c), n = picked.length;
+  const all = wholeDay(), open = all.filter((x) => !x.already);
+  els.absAllDay.hidden = !all.length;
+  els.absAllDay.disabled = !open.length;
+  els.absAllDay.textContent = `Toute la journée (${fmtDuration(spanMs(all.map((x) => x.c)))})`;
+  els.absAllDay.setAttribute("aria-pressed", String(!!open.length && open.every((x) => x.checked)));
   els.absCourses.hidden = free;
   els.absFree.hidden = !free;
   els.absSave.disabled = !free && !n;
-  els.absSave.textContent = !free && n > 1 ? `Ajouter ${n} absences` : "Ajouter l'absence";
+  els.absSave.textContent = !free && n ? `Ajouter ${n > 1 ? `${n} absences` : "l'absence"} (${fmtDuration(spanMs(picked))})` : "Ajouter l'absence";
   els.absError.textContent = "";
 }
 
@@ -2194,6 +2285,68 @@ els.onboardingForm.addEventListener("submit", async (e) => {
 });
 
 els.helpBtn.addEventListener("click", () => els.help.showModal());
+for (const place of document.querySelectorAll("[data-ade-tuto]")) place.append(els.adeTuto.content.cloneNode(true));
+
+// ---------- Scanner le QR code d'un agenda ----------
+
+let qr = null;          // qr-scan.js, chargé au premier scan : le décodeur est lourd
+const loadQr = async () => { qr ??= await import("./qr-scan.js"); };
+let scanFor = "";       // "onboarding" ou "editor" : champ à remplir
+let scanStop = null;    // coupe l'appareil photo
+
+/** Remplit le champ ; rien n'est contacté avant que l'utilisateur valide. */
+function useQr(text) {
+  const url = qr.agendaFromQr(text);
+  const [input, error, submit] = scanFor === "editor" ? [els.calUrl, els.calError, els.calSave] : [els.onboardingUrl, els.onboardingError, els.onboardingSubmit];
+  input.value = url;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  error.textContent = "";
+  els.scanSheet.close();
+  submit.focus();
+  announce(`Lien reconnu, touche ${submit.textContent.trim()}`);
+  if (scanFor === "onboarding") toast("Lien reconnu. Touche Continuer.");
+}
+
+for (const btn of document.querySelectorAll("[data-scan]")) {
+  btn.addEventListener("click", async () => {
+    scanFor = btn.dataset.scan;
+    els.scanStatus.textContent = "Place le QR code d'ADE dans le cadre.";
+    els.scanVideo.hidden = false;
+    els.scanSheet.showModal();
+    const stop = scanStop = new AbortController();
+    try {
+      await loadQr();
+      await qr.scanCamera(els.scanVideo, (text) => {
+        try { useQr(text); return true; } catch (err) { els.scanStatus.textContent = err.message; return false; }
+      }, stop.signal);
+    } catch (err) {
+      if (stop.signal.aborted) return;
+      els.scanVideo.hidden = true;
+      els.scanStatus.textContent = err.message;
+    }
+  });
+}
+const stopScan = () => { scanStop?.abort(); scanStop = null; };
+els.scanSheet.addEventListener("close", stopScan);
+document.addEventListener("visibilitychange", () => { if (document.hidden && scanStop && els.scanVideo.srcObject) els.scanSheet.close(); });
+
+for (const btn of document.querySelectorAll("[data-scan-image]")) {
+  btn.addEventListener("click", () => { scanFor = btn.dataset.scanImage || scanFor; els.qrFile.click(); });
+}
+els.qrFile.addEventListener("change", async () => {
+  const file = els.qrFile.files[0];
+  els.qrFile.value = "";
+  if (!file) return;
+  let message;
+  try {
+    await loadQr();
+    const text = await qr.readQrFile(file).catch(() => { throw new Error("Cette image ne peut pas être lue. Essaie une capture d'écran en PNG ou JPEG."); });
+    if (!text) throw new Error("Aucun QR code trouvé dans cette image. Recadre-la autour du QR code.");
+    useQr(text);
+    return;
+  } catch (err) { message = err.message; }
+  (els.scanSheet.open ? els.scanStatus : scanFor === "editor" ? els.calError : els.onboardingError).textContent = message;
+});
 
 // Fermeture par clic extérieur là où `closedby` n'est pas supporté.
 if (!("closedBy" in HTMLDialogElement.prototype)) {
