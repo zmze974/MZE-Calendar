@@ -92,6 +92,7 @@ function dayKey(d) { return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate(
 function sameDay(a, b) { return dayKey(a) === dayKey(b); }
 
 const fmtTime = new Intl.DateTimeFormat("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const fmtMonthShort = new Intl.DateTimeFormat("fr-FR", { month: "short" });
 const fmtDow = new Intl.DateTimeFormat("fr-FR", { weekday: "short" });
 const fmtTitle = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
 const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
@@ -520,7 +521,7 @@ function weekGrid() {
   }).join("");
 
   const empty = timed.length || anyAllDay ? "" : '<p class="wk-empty">Aucun cours cette semaine</p>';
-  return `<div class="wk" data-css="--days:${days.length};--hours:${to - from}">
+  return `<div class="wk${anyAllDay ? " has-allday" : ""}" data-css="--days:${days.length};--hours:${to - from}">
     <span class="wk-corner"></span>${heads}${allDay}<div class="wk-hours" aria-hidden="true">${hours}</div>${cols}${empty}</div>`;
 }
 
@@ -559,7 +560,7 @@ function drawDay() {
     } else if (hidden) {
       msg = "<strong>Journée terminée</strong><span>Tous les cours d'aujourd'hui sont passés.</span>";
     } else {
-      msg = "<strong>Aucun cours</strong><span>Profite de ta journée.</span>";
+      msg = "<strong>Aucun cours ce jour-là</strong>";
     }
     setHtml(view, `${hiddenNote}<div class="empty-state">${ICON_EMPTY}${msg}</div>`);
     return;
@@ -596,7 +597,7 @@ function syncState(cals) {
   }
   if (!at) return { kind: "none", text: "", short: "—" };
   if (Date.now() - at > OLD_DATA_MS) {
-    return { kind: "old", text: "Données anciennes — actualise dès que possible", short: "En ligne · données anciennes" };
+    return { kind: "old", text: "Données anciennes, à actualiser", short: "En ligne · données anciennes" };
   }
   return { kind: "ok", text: `À jour · ${fmtSync(at)}`, short: "En ligne" };
 }
@@ -670,6 +671,16 @@ function playEnter() {
 // ---------------------------------------------------------------------------
 // Annonces & toasts
 // ---------------------------------------------------------------------------
+
+/** Où le fichier a été enregistré, quand l'appareil le dit (la version web répond juste `true`). */
+const savedIn = (place) => (typeof place === "string" ? ` dans ${place}` : "");
+
+/** Montre qu'une action est en cours sur son bouton, et ignore les appuis répétés. */
+async function busy(btn, action) {
+  if (btn.getAttribute("aria-busy") === "true") return;
+  btn.setAttribute("aria-busy", "true");
+  try { await action(); } finally { btn.removeAttribute("aria-busy"); }
+}
 
 function toast(msg) {
   els.toast.textContent = msg;
@@ -859,7 +870,7 @@ function homeworkItem({ h, due }, now) {
       <p class="hw-due${cls}">${esc(when)}</p>
     </div>
     <button type="button" class="icon-btn small" data-share="${esc(h.id)}" aria-label="${esc(`Partager le devoir : ${h.text}`)}">${ICON_SHARE}</button>
-    <button type="button" class="icon-btn small danger" data-del="${esc(h.id)}" aria-label="${esc(`Supprimer le devoir : ${h.text}`)}">${ICON_TRASH}</button>
+    <button type="button" class="icon-btn small" data-del="${esc(h.id)}" aria-label="${esc(`Supprimer le devoir : ${h.text}`)}">${ICON_TRASH}</button>
   </li>`;
 }
 
@@ -1101,13 +1112,13 @@ function openLinks(urls) {
 
 // ---------- Sauvegarde .json ----------
 
-els.backupExport.addEventListener("click", async () => {
+els.backupExport.addEventListener("click", () => busy(els.backupExport, async () => {
   try {
     const { settings, homework, absences } = state;
     const saved = await invoke("export_backup", { content: makeBackup({ settings, homework, absences }) });
-    if (saved) toast("Sauvegarde enregistrée. Elle contient tes liens d'agenda : garde-la pour toi.");
+    if (saved) toast(`Sauvegarde enregistrée${savedIn(saved)}. Elle contient tes liens d'agenda : garde-la pour toi.`);
   } catch (err) { toast(`Export impossible : ${err}`); }
-});
+}));
 
 let backup = null;
 const mergeOptions = () => ({ newId: uid, homeworkKey, preferences: els.backupPrefs.checked });
@@ -1118,6 +1129,7 @@ els.backupFile.addEventListener("change", async () => {
   els.backupFile.value = "";
   if (!file) return;
   try {
+    if (!file.size) throw new Error("Ce fichier est vide : la sauvegarde n'a pas été écrite. Refais un export depuis l'application.");
     if (file.size > MAX_BACKUP_BYTES) throw new Error("Ce fichier est trop gros pour une sauvegarde MZE Calendar.");
     backup = readBackup(await file.text(), { files: isWeb });
   } catch (err) { toast(err.message); return; }
@@ -1129,12 +1141,11 @@ els.backupFile.addEventListener("change", async () => {
   els.backupSheet.showModal();
 });
 
-els.backupConfirm.addEventListener("click", async () => {
+els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async () => {
   if (!backup) return;
   const wasEmpty = !state.settings.calendars.length;
   const merged = mergeBackup(state, backup, mergeOptions());
   const previous = { settings: state.settings, homework: state.homework, absences: state.absences };
-  els.backupConfirm.disabled = true;
   try {
     await invoke("save_homework", { items: merged.homework });
     await invoke("save_absences", { items: merged.absences });
@@ -1144,7 +1155,7 @@ els.backupConfirm.addEventListener("click", async () => {
     await Promise.allSettled([invoke("save_homework", { items: previous.homework }), invoke("save_absences", { items: previous.absences })]);
     toast(`Import impossible : ${err}`);
     return;
-  } finally { els.backupConfirm.disabled = false; }
+  }
   state.homework = merged.homework;
   state.absences = merged.absences;
   backup = null;
@@ -1159,7 +1170,7 @@ els.backupConfirm.addEventListener("click", async () => {
     refresh();
   }
   toast("Données importées");
-});
+}));
 
 // ---------------------------------------------------------------------------
 // Absences
@@ -1226,10 +1237,10 @@ function renderAbsences() {
   const subjects = bySubject(state.absences, subjectKey);
   const max = subjects[0]?.total || 1;
   setHtml(els.absSummary, `
-    <dl class="abs-totals">
-      <div class="card"><dt>Total manqué</dt><dd>${t.total ? fmtDuration(t.total) : "0 h"}</dd></div>
-      <div class="card unjustified"><dt>Non justifié</dt><dd>${t.unjustified ? fmtDuration(t.unjustified) : "0 h"}</dd></div>
-      <div class="card justified"><dt>Justifié</dt><dd>${t.justified ? fmtDuration(t.justified) : "0 h"}</dd></div>
+    <dl class="card abs-totals">
+      <div><dt>Total manqué</dt><dd>${t.total ? fmtDuration(t.total) : "0 h"}</dd></div>
+      <div class="unjustified"><dt>Non justifié</dt><dd>${t.unjustified ? fmtDuration(t.unjustified) : "0 h"}</dd></div>
+      <div class="justified"><dt>Justifié</dt><dd>${t.justified ? fmtDuration(t.justified) : "0 h"}</dd></div>
     </dl>
     ${subjects.length ? `<section class="group" aria-label="Par matière"><h2>Par matière</h2><ul class="card list">${subjects.map((g) => `
       <li class="abs-subject">
@@ -1244,6 +1255,7 @@ function renderAbsences() {
   setHtml(els.absSubject, `<option value="">Toutes les matières</option>` + [...names]
     .sort((a, b) => a[1].localeCompare(b[1], "fr")).map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join(""));
   els.absSubject.value = chosen;
+  els.absFilter.closest(".abs-filters").hidden = !state.absences.length;
 
   const days = Number(els.absPeriod.value);
   const since = days ? toInstant(addDays(startOfDay(nowWall()), -days)) : null;
@@ -1325,16 +1337,6 @@ for (const btn of document.querySelectorAll("[data-open-tab]")) btn.addEventList
 // Campus (src/campus.json, livré avec l'application)
 // ---------------------------------------------------------------------------
 
-const CAMPUS_ICONS = {
-  lock: '<rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
-  door: '<path d="M4 21h16M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17M14 12h.01"/>',
-  award: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14L7 22l5-3 5 3-1.5-8"/>',
-  flask: '<path d="M9 3h6M10 3v6L4.5 19a1.5 1.5 0 0 0 1.3 2h12.4a1.5 1.5 0 0 0 1.3-2L14 9V3M7.5 15h9"/>',
-  bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
-  bulb: '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>',
-  leaf: '<path d="M5 21c0-8 4-12 15-17 0 11-4 16-11 16-2 0-4-1-4-4"/>',
-};
-
 const isDateOnly = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
 /** « 2027-02-15 » est une date locale, pas minuit UTC. */
 const campusDate = (value) => (isDateOnly(value) ? new Date(`${value}T00:00:00`) : wall(value));
@@ -1360,17 +1362,15 @@ function campusCard(x) {
   if (x.deadline) {
     const days = Math.round((x.s - startOfDay(nowWall())) / DAY_MS);
     const left = days > 1 ? `J-${days}` : days === 1 ? "demain" : "aujourd'hui";
-    alert = `<span class="campus-alert">Date limite · ${left}</span>`;
+    alert = `<p class="campus-date campus-deadline">Date limite : ${left}</p>`;
   }
-  const [a, b] = x.colors ?? ["#0B5FD0", "#004CE1"];
-  const art = `<svg viewBox="0 0 24 24" aria-hidden="true">${CAMPUS_ICONS[x.icon] ?? CAMPUS_ICONS.bolt}</svg>`;
   const link = x.url
     ? `<button type="button" class="text-btn small" data-url="${esc(x.url)}" aria-label="${esc(`En savoir plus : ${x.title}, ${x.campus} (ouvre le navigateur)`)}">En savoir plus</button>` : "";
   return `<li class="card campus-card">
-    <div class="campus-art" data-css="--a:${esc(a)};--b:${esc(b)}">${art}<span class="campus-badge">${esc(x.campus)}</span>${alert}</div>
+    <div class="campus-day" aria-hidden="true"><strong>${x.s.getDate()}</strong><span>${esc(fmtMonthShort.format(x.s))}</span></div>
     <div class="campus-body">
-      <p class="campus-date">${esc(campusWhen(x))}</p>
       <h2>${esc(x.title)}</h2>
+      <p class="campus-date">${esc(campusWhen(x))} · ${esc(x.campus)}</p>${alert}
       <p class="campus-summary">${esc(x.summary)}</p>
       ${link}
     </div></li>`;
@@ -1380,7 +1380,7 @@ function renderCampus() {
   els.campusName.textContent = state.campus.campus ?? "";
   const items = campusItems(state.campusFilter);
   if (!items.length) {
-    setHtml(els.campusView, `<div class="empty-state">${ICON_CAL}<strong>${state.campusFilter === "event" ? "Aucun événement à venir" : "Aucune news"}</strong>
+    setHtml(els.campusView, `<div class="empty-state">${ICON_CAL}<strong>${state.campusFilter === "event" ? "Aucun événement à venir" : "Aucune actualité"}</strong>
       <span>De nouvelles infos arriveront avec une prochaine mise à jour de l'application.</span></div>`);
     return;
   }
@@ -1441,13 +1441,13 @@ async function exportIcs() {
     const saved = await invoke("export_ics", { content: buildIcs(events) });
     if (!saved) return; // enregistrement annulé
     const skipped = undated ? `\n${plural(undated, "devoir")} sans date non inclus.` : "";
-    toast(`${plural(events.length, "événement")} exporté${events.length > 1 ? "s" : ""} : importe le fichier dans ton calendrier.${skipped}`);
+    toast(`${plural(events.length, "événement")} exporté${events.length > 1 ? "s" : ""}${savedIn(saved)} : importe le fichier dans ton calendrier.${skipped}`);
   } catch (err) {
     toast(`Export impossible : ${err}`);
   }
 }
 
-for (const btn of document.querySelectorAll(".export-btn")) btn.addEventListener("click", exportIcs);
+for (const btn of document.querySelectorAll(".export-btn, [data-export-ics]")) btn.addEventListener("click", () => busy(btn, exportIcs));
 
 // ---------------------------------------------------------------------------
 // Recherche instantanée
@@ -1576,6 +1576,7 @@ els.searchPanel.addEventListener("click", (e) => {
 
 function applyTheme(theme) {
   document.querySelector('meta[name="color-scheme"]').content = theme;
+  document.documentElement.classList.toggle("light", theme === "light");
   try { localStorage.setItem("mze-theme", theme); } catch {}
   for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === theme;
 }
@@ -1847,7 +1848,7 @@ async function startCrashReports() {
   settingsLoaded = true;
   try { crashActive = await invoke("crash_reports_available"); } catch {}
   els.crashRow.hidden = !crashActive;
-  if (crashActive) els.networkInfo.textContent = "L'application se connecte aux adresses de tes agendas, pour télécharger les emplois du temps. Elle peut aussi envoyer les rapports d'erreur ci-dessous.";
+  if (crashActive) els.networkInfo.textContent = "Sans compte, sans pub, sans statistiques. L'application se connecte aux adresses de tes agendas, et peut envoyer les rapports d'erreur ci-dessous.";
   try {
     const location = await invoke("take_crash"); // arrêt brutal du moteur Rust la fois précédente
     if (location) recordCrash(Object.assign(new Error(location), { name: "RustPanic", stack: "" }));
@@ -2117,6 +2118,7 @@ const bootStart = performance.now();
 async function hideSplash() {
   const wait = SPLASH_MIN_MS - (performance.now() - bootStart);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  document.documentElement.classList.add("ready");
   els.splash.classList.add("leaving");
   els.splash.addEventListener("transitionend", () => els.splash.remove(), { once: true });
   setTimeout(() => els.splash.remove(), 600); // filet de sécurité
@@ -2128,6 +2130,7 @@ function startTimers() {
   timersStarted = true;
   // Indicateur « en cours » + rafraîchissement automatique.
   setInterval(() => {
+    if (document.hidden) return; // rien en arrière-plan : tout est rattrapé au retour
     if ((weekMode() || sameDay(state.selected, nowWall())) && !document.querySelector(".pressing")) renderDay();
     renderStatus(); // « données anciennes » peut apparaître avec le temps
     if (shouldAutoRefresh()) refresh();

@@ -12,6 +12,8 @@
 //! réussis. Une erreur réseau ne touche jamais au cache existant.
 
 mod crash;
+#[cfg(target_os = "android")]
+mod downloads;
 mod ics_parser;
 
 use std::{
@@ -477,18 +479,26 @@ fn save_absences(app: AppHandle, items: Vec<Absence>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn export_ics(app: AppHandle, content: String) -> Result<bool, String> {
+async fn export_ics(app: AppHandle, content: String) -> Result<Option<&'static str>, String> {
     save_as(&app, "mze-calendar.ics", "Calendrier", "ics", &content)
 }
 
 #[tauri::command]
-async fn export_backup(app: AppHandle, content: String) -> Result<bool, String> {
+async fn export_backup(app: AppHandle, content: String) -> Result<Option<&'static str>, String> {
     let name = format!("mze-calendar-{}.json", Local::now().format("%Y-%m-%d"));
     save_as(&app, &name, "Sauvegarde", "json", &content)
 }
 
-/// Ouvre « Enregistrer sous ». Retourne `false` si l'utilisateur annule.
-fn save_as(app: &AppHandle, name: &str, kind: &str, extension: &str, content: &str) -> Result<bool, String> {
+/// Enregistre un fichier et retourne l'endroit, ou `None` si l'utilisateur annule.
+/// Android 10 et plus : directement dans Téléchargements. Ailleurs : « Enregistrer sous ».
+fn save_as(app: &AppHandle, name: &str, kind: &str, extension: &str, content: &str) -> Result<Option<&'static str>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let mime = if extension == "ics" { "text/calendar" } else { "application/json" };
+        if downloads::save(app, name, mime, content)? {
+            return Ok(Some("Téléchargements"));
+        }
+    }
     let Some(path) = app
         .dialog()
         .file()
@@ -496,14 +506,24 @@ fn save_as(app: &AppHandle, name: &str, kind: &str, extension: &str, content: &s
         .add_filter(kind, &[extension])
         .blocking_save_file()
     else {
-        return Ok(false);
+        return Ok(None);
     };
     // Passe par le plugin fs : sur Android, le chemin est une adresse `content://`.
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    let mut file = app.fs().open(path, options).map_err(|e| format!("écriture impossible ({e})"))?;
-    file.write_all(content.as_bytes()).map_err(|e| format!("écriture impossible ({e})"))?;
-    Ok(true)
+    let failed = |e: std::io::Error| format!("écriture impossible ({e})");
+    let mut file = app.fs().open(path.clone(), options).map_err(failed)?;
+    file.write_all(content.as_bytes()).map_err(failed)?;
+    file.flush().map_err(failed)?;
+    let _ = file.sync_all(); // refusé par certains stockages en ligne : la relecture ci-dessous tranche
+    drop(file);
+
+    // Relecture : ne jamais annoncer une sauvegarde réussie si le fichier est vide ou coupé.
+    match app.fs().read_to_string(path) {
+        Ok(saved) if saved == content => Ok(Some("le dossier choisi")),
+        Ok(saved) => Err(format!("fichier incomplet ({} octets sur {})", saved.len(), content.len())),
+        Err(e) => Err(format!("fichier illisible après l'écriture ({e})")),
+    }
 }
 
 fn check_link(url: &str) -> Result<String, String> {

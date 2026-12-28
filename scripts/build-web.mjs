@@ -19,7 +19,7 @@ const head = `<meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="${CSP}">
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Emploi du temps universitaire, devoirs et absences. Sans compte, sans pub, tout reste sur ton appareil.">
-  <meta name="theme-color" content="#0B0D12">
+  <meta name="theme-color" content="#090A0C">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="MZE Calendar">

@@ -11,8 +11,6 @@
       "campus": "Tous les campus",
       "start": "2026-12-19",
       "end": "2027-01-09",
-      "icon": "lock",
-      "colors": ["#1D3557", "#0B7285"],
       "url": "https://www.univ-reunion.fr/pages/bonnes-vacances/"
     },
     {
@@ -23,8 +21,6 @@
       "campus": "Terre-Sainte",
       "start": "2027-02-13T08:30:00+04:00",
       "end": "2027-02-13T15:00:00+04:00",
-      "icon": "door",
-      "colors": ["#0B7285", "#1B7F4B"],
       "url": "https://www.univ-reunion.fr/agenda/journee-portes-ouvertes-preparez-votre-avenir-avec-luniversite-de-la-reunion/"
     },
     {
@@ -35,8 +31,6 @@
       "campus": "Moufia · Tampon",
       "start": "2027-02-13T09:00:00+04:00",
       "end": "2027-02-13T14:00:00+04:00",
-      "icon": "door",
-      "colors": ["#0B5FD0", "#5B3FD6"],
       "url": "https://www.univ-reunion.fr/agenda/journee-portes-ouvertes-preparez-votre-avenir-avec-luniversite-de-la-reunion/"
     },
     {
@@ -47,8 +41,6 @@
       "summary": "Pour les étudiants de M2 : quatre lauréats, de 300 à 1 000 €. Dossier à envoyer avant le 15 février.",
       "campus": "Tous les campus",
       "start": "2027-02-15",
-      "icon": "award",
-      "colors": ["#8A3B12", "#6B2A5B"],
       "url": "https://www.univ-reunion.fr/agenda/prix-de-lordre-national-du-merite-votre-parcours-merite-detre-reconnu/"
     },
     {
@@ -58,8 +50,6 @@
       "summary": "Neuf institutions signent la création du CR²OI, dont l'Université de La Réunion est cheffe de file.",
       "campus": "Université",
       "start": "2026-12-17",
-      "icon": "flask",
-      "colors": ["#0B5FD0", "#0B7285"],
       "url": "https://www.univ-reunion.fr/pages/institutionnel/neuf-partenaires-sunissent-pour-renforcer-la-recherche-et-linnovation-a-la-reunion/"
     },
     {
@@ -69,8 +59,6 @@
       "summary": "Le meeting universitaire d'athlétisme a réuni plus de 600 spectateurs le 18 novembre.",
       "campus": "Tampon",
       "start": "2026-11-21",
-      "icon": "bolt",
-      "colors": ["#5B3FD6", "#A8327E"],
       "url": "https://www.univ-reunion.fr/pages/vie-etudiante/meeting-dathletisme-retour-sur-la-4eme-edition-du-nightathleshow/"
     },
     {
@@ -80,8 +68,6 @@
       "summary": "Douze étudiants-entrepreneurs ont présenté leur projet à l'amphi 550, avec quatre distinctions à la clé.",
       "campus": "Moufia",
       "start": "2026-11-20",
-      "icon": "bulb",
-      "colors": ["#8A5A00", "#B4481E"],
       "url": "https://www.univ-reunion.fr/pages/entrepreneuriat/innochallenge-et-prix-pepite-2026-lentrepreneuriat-etudiant-et-linnovation-a-lhonneur-a-luniversite-de-la-reunion/"
     },
     {
@@ -91,8 +77,6 @@
       "summary": "Gratuite et ouverte à tous : prends des graines, sème-les, puis déposes-en de nouvelles.",
       "campus": "Tampon",
       "start": "2026-10-27",
-      "icon": "leaf",
-      "colors": ["#1B7F4B", "#0B7285"],
       "url": "https://www.univ-reunion.fr/pages/institutionnel/les-bibliotheques-de-luniversite-de-la-reunion-inaugurent-une-grainotheque-a-la-bu-du-tampon/"
     }
   ]

@@ -14,7 +14,7 @@
 | ![](https://img.shields.io/badge/-%20%20%20%20-027CFE?style=flat-square) | **`#027CFE`** Bleu clair | Haut du dégradé du logo |
 | ![](https://img.shields.io/badge/-%20%20%20%20-004CE1?style=flat-square) | **`#004CE1`** Bleu profond | Bas du dégradé du logo |
 | ![](https://img.shields.io/badge/-%20%20%20%20-FFFFFF?style=flat-square) | **`#FFFFFF`** Blanc pur | Paille-en-queue, texte sur fond bleu |
-| ![](https://img.shields.io/badge/-%20%20%20%20-D70015?style=flat-square) | **`#D70015`** Rouge alerte | Pastille « Aujourd'hui » |
+| ![](https://img.shields.io/badge/-%20%20%20%20-D70015?style=flat-square) | **`#D70015`** Rouge alerte | Repère de l'heure actuelle dans la semaine |
 
 Les deux bleus du dégradé sont mesurés sur le logo officiel.
 Le rouge `#D70015` remplace `#FF3B30` depuis la v0.0.5 : avec du texte blanc, il atteint un contraste de **5,38:1** (niveau WCAG AA), contre 3,55:1 pour `#FF3B30`.
@@ -24,13 +24,15 @@ Le rouge `#D70015` remplace `#FF3B30` depuis la v0.0.5 : avec du texte blanc, il
 | Rôle | Variable | Sombre (défaut) | Clair |
 |---|---|---|---|
 | Accent | `--accent` | `#0A84FF` | `#007AFF` |
-| Fond | `--bg` | `#0B0D12` | `#F5F6F8` |
-| Cartes | `--card` | `rgba(22, 26, 35, .78)` + flou 20 px | `#FFFFFF` |
-| Texte | `--text` | `#F2F4F8` | `#0B0D12` |
-| Texte secondaire | `--muted` | `#8B93A7` | `#6B7280` |
+| Fond | `--bg` | `#090A0C` | `#F5F6F8` |
+| Cartes | `--card` | `#14161A` | `#FFFFFF` |
+| Champs, boutons secondaires | `--field`, `--fill` | `#1D2026` | `#FFFFFF`, gris 12 % |
+| Bouton principal | `--primary` | `#FFFFFF`, texte `#090A0C` | `#0066D6`, texte blanc |
+| Texte | `--text` | `#F0F0F2` | `#171718` |
+| Texte secondaire | `--muted` | `#9C9CA3` | `#5F5F66` |
 | Bordures | `--border` | `rgba(255, 255, 255, .08)` | `rgba(15, 20, 30, .06)` |
 | Erreurs | `--danger` | `#FF6961` | `#D70015` |
-| Pastille « Aujourd'hui » | `--today` | `#D70015` | `#D70015` |
+| Heure actuelle | `--today` | `#D70015` | `#D70015` |
 
 Couleurs des matières : 12 teintes attribuées automatiquement à partir du nom de la matière (une matière garde toujours la même couleur).
 
@@ -57,8 +59,13 @@ Police système native, pour la légèreté et la rapidité (aucune police à t�
 font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif;
 ```
 
-Titres en gras (700), texte courant en 400, heures en chiffres tabulaires.
+Titres en demi-gras (600), texte courant en 400, heures en chiffres tabulaires.
 
 ## Formes
 
-Cartes arrondies à **18 px**, fiches à **24 px**, pastilles entièrement arrondies. Verre dépoli léger sur l'en-tête et les cartes. Animations courtes, désactivées si le système demande de réduire les animations.
+- Cartes à **14 px**, fiches à **20 px**, champs et boutons secondaires à **10 px**, bouton principal en pilule.
+- La profondeur vient de l'élévation des surfaces et de bordures fines, pas d'ombres, de halos ni de dégradés.
+- Chaque cours porte un liseré vertical de **3 px** à la couleur de sa matière : c'est la signature de l'app.
+- Verre dépoli (18 px) réservé à l'en-tête et à la barre du bas.
+- Le bleu marque la sélection et les liens. Pas d'étiquettes en majuscules, pas de pastilles décoratives.
+- Animations courtes, coupées par le réglage de l'app ou du système.

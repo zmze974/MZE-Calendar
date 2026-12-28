@@ -5,6 +5,17 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## [Non publié]
 
+### Corrigé
+- Android : la sauvegarde `.json` et l'export `.ics` pouvaient faire 0 octet si Android fermait l'application pendant le choix du dossier. Le fichier est maintenant écrit directement dans Téléchargements, sans permission, et sa taille est vérifiée avant d'annoncer la réussite.
+- L'import d'un fichier vide l'explique clairement.
+
+### Interface
+- Réglages refaits : sections courtes, une action par ligne, deux colonnes sur PC.
+- Thème sombre quasi noir en couches, bordures fines, chiffres alignés, liseré de 3 px par matière, bouton principal en pilule. Plus de halos, de dégradés ni d'étiquettes en majuscules.
+- Campus : date de l'événement à la place des bannières décoratives.
+- Indicateur de progression pendant les exports et les imports.
+- Anciens appareils : couleurs et positions de repli, message clair si le navigateur est trop ancien. Animations coupées : plus de flou. Aucun rafraîchissement en arrière-plan.
+
 ### Restauré
 - Interface de la 0.9.0-beta.1 (vue Semaine, multi-agendas, recherche, devoirs, Campus, export .ics, mode bas débit, animations), extraite de l'APK de test car les sources n'avaient pas été poussées.
 - Backend Rust réécrit pour cette interface, avec migration des réglages et du cache des versions 0.0.x.
@@ -33,7 +44,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Charte graphique `docs/BRAND.md` (palette, règles d'usage du logo, typographie).
 
 ### Modifié
-- Pastille « Aujourd'hui » en rouge accessible `#D70015` (contraste 5,38:1 avec le texte blanc, contre 3,55:1 avant).
 - README refait (vitrine, captures, téléchargements) ; feuille de route renumérotée : la v0.0.3 est sautée, keystore / antivirus / RGPD en v0.0.5, accessibilité en v0.0.6.
 
 ## [0.0.4] — 2026-12-18
