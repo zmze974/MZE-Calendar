@@ -44,7 +44,7 @@ const updateCache = (change) => transaction("readwrite", (s) => {
 });
 
 const DEFAULTS = { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, fixTimes: false,
-  timezone: "local", mobileTabs: ["homework", "campus"], animations: null, crashReports: true, periodHours: {}, customPeriod: null };
+  timezone: "local", mobileTabs: ["homework", "campus"], animations: null, crashReports: true, autoBackup: true, periodHours: {}, customPeriod: null };
 
 export function normalizeUrl(raw) {
   if (isFileUrl(raw)) return raw;
@@ -64,7 +64,7 @@ function sanitize(s) {
     }),
     theme: s.theme === "light" ? "light" : "dark",
     timezone: s.timezone === "reunion" ? "reunion" : "local",
-    hidePast: !!s.hidePast, showWeekend: !!s.showWeekend, lowData: !!s.lowData, fixTimes: !!s.fixTimes, crashReports: s.crashReports !== false,
+    hidePast: !!s.hidePast, showWeekend: !!s.showWeekend, lowData: !!s.lowData, fixTimes: !!s.fixTimes, crashReports: s.crashReports !== false, autoBackup: s.autoBackup !== false,
     mobileTabs: OPTIONAL_TABS.filter((t) => s.mobileTabs?.includes(t)).slice(0, 2),
     periodHours: cleanPeriodHours(s.periodHours), customPeriod: cleanPeriod(s.customPeriod),
     animations: typeof s.animations === "boolean" ? s.animations : null,

@@ -41,6 +41,9 @@ const CRASH_FILE: &str = "crash.json";
 /// Onglets déplaçables de la barre du bas (mobile) : 2 au plus, entre Emploi du temps et Réglages.
 const OPTIONAL_TABS: [&str; 3] = ["homework", "absences", "campus"];
 const MAX_OPTIONAL_TABS: usize = 2;
+const AUTO_BACKUP_FILE: &str = "mze-calendar-auto-backup.json";
+#[cfg(not(target_os = "android"))]
+const AUTO_BACKUP_OLD_FILE: &str = "mze-calendar-auto-backup-ancien.json";
 const MAX_PERIOD_HOURS: u32 = 3000;
 /// Identifiant de l'agenda créé à l'onboarding (et lors de la migration v0.0.x).
 const MAIN_ID: &str = "main";
@@ -93,6 +96,8 @@ pub struct Settings {
     pub mobile_tabs: Vec<String>,
     /// Sans effet si l'application est compilée sans DSN.
     pub crash_reports: bool,
+    /// Copie automatique dans Téléchargements (Android) ou Documents.
+    pub auto_backup: bool,
     /// Volumes horaires saisis à la main, par semestre (« 2026-1 ») ou « custom ».
     pub period_hours: BTreeMap<String, u32>,
     /// Période personnalisée pour les seuils d'absence.
@@ -127,6 +132,7 @@ impl Default for Settings {
             timezone: "local".into(),
             mobile_tabs: vec!["homework".into(), "campus".into()],
             crash_reports: true,
+            auto_backup: true,
             period_hours: BTreeMap::new(),
             custom_period: None,
             animations: None,
@@ -506,6 +512,56 @@ async fn export_backup(app: AppHandle, content: String) -> Result<Option<&'stati
     save_as(&app, &name, "Sauvegarde", "json", &content)
 }
 
+/// Copie automatique : un seul fichier, toujours le même, remplacé d'un bloc et sans fenêtre.
+/// `first` : cette installation n'en a encore jamais écrit. `None` : Android trop ancien.
+#[tauri::command]
+async fn auto_backup(app: AppHandle, content: String, first: bool) -> Result<Option<&'static str>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = first; // Android ne montre pas les fichiers d'une installation précédente : ils sont à l'abri
+        Ok(downloads::replace(&app, AUTO_BACKUP_FILE, "application/json", &content)?.then_some("Téléchargements"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _guard = lock_store();
+        let dir = app.path().document_dir().map_err(|e| format!("dossier Documents introuvable ({e})"))?;
+        replace_backup(&dir, &content, first)?;
+        Ok(Some("Documents"))
+    }
+}
+
+/// Une nouvelle installation met de côté la copie trouvée : elle contient peut-être des données perdues ici.
+#[cfg(not(target_os = "android"))]
+fn replace_backup(dir: &std::path::Path, content: &str, first: bool) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("écriture impossible ({e})");
+    fs::create_dir_all(dir).map_err(failed)?;
+    let path = dir.join(AUTO_BACKUP_FILE);
+    let tmp = path.with_extension("json.tmp");
+    fs::write(&tmp, content).map_err(failed)?;
+    if first && path.exists() {
+        fs::rename(&path, dir.join(AUTO_BACKUP_OLD_FILE)).map_err(failed)?;
+    }
+    fs::rename(&tmp, &path).map_err(failed)
+}
+
+/// Troisième appui sur Retour : met l'application en arrière-plan, comme Android le fait lui-même.
+#[tauri::command]
+fn leave_app(app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    if let Some(window) = app.get_webview_window("main") {
+        window
+            .with_webview(|webview| {
+                webview.jni_handle().exec(|env, activity, _| {
+                    let _ = env.call_method(activity, "moveTaskToBack", "(Z)Z", &[jni::objects::JValue::Bool(1)]);
+                    let _ = env.exception_clear();
+                });
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    let _ = app;
+    Ok(())
+}
+
 /// Enregistre un fichier et retourne l'endroit, ou `None` si l'utilisateur annule.
 /// Android 10 et plus : directement dans Téléchargements. Ailleurs : « Enregistrer sous ».
 fn save_as(app: &AppHandle, name: &str, kind: &str, extension: &str, content: &str) -> Result<Option<&'static str>, String> {
@@ -604,6 +660,8 @@ pub fn run() {
             save_absences,
             export_ics,
             export_backup,
+            auto_backup,
+            leave_app,
             open_link,
             crash::crash_reports_available,
             crash::take_crash,
@@ -660,6 +718,19 @@ mod tests {
         assert_eq!(s.calendars[0].url, "https://x.fr/a");
         let bad = r##"{"calendars":[{"id":" ","name":"A","color":"#0A84FF","url":"https://x.fr"}]}"##;
         assert!(serde_json::from_str::<Settings>(bad).unwrap().sanitize().is_err());
+    }
+
+    #[test]
+    fn auto_backup_keeps_one_file_and_the_previous_install() {
+        let dir = std::env::temp_dir().join(format!("mze-auto-backup-{}", std::process::id()));
+        let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
+        replace_backup(&dir, "ancien", true).unwrap();
+        replace_backup(&dir, "nouveau", true).unwrap(); // réinstallation
+        replace_backup(&dir, "suite", false).unwrap();
+        assert_eq!(read(AUTO_BACKUP_FILE).as_deref(), Some("suite"));
+        assert_eq!(read(AUTO_BACKUP_OLD_FILE).as_deref(), Some("ancien"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

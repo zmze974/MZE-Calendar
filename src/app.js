@@ -1,4 +1,6 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
+import { createAutoBackup } from "./auto-backup.js";
+import { createBack, watchHistory } from "./back.js";
 import { install, invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
 import { setHtml } from "./dom.js";
 import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
@@ -55,7 +57,7 @@ const els = Object.fromEntries([
   "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
   "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
   "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
-  "onboardingDownload", "calDownload", "calFile", "icsFile", "installSheet", "installTitle", "installWhere", "installBanner", "installClose", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic",
+  "onboardingDownload", "calDownload", "calFile", "icsFile", "autoBackupRow", "optAutoBackup", "autoBackupInfo", "installSheet", "installTitle", "installWhere", "installBanner", "installClose", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -64,7 +66,7 @@ const els = Object.fromEntries([
 ].map((id) => [id, $(id)]));
 
 const state = {
-  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"], periodHours: {}, customPeriod: null },
+  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"], periodHours: {}, customPeriod: null, autoBackup: true },
   offline: !navigator.onLine,
   cache: { calendars: {} },
   courses: [],          // cours des agendas visibles, triés
@@ -102,6 +104,7 @@ const fmtTitle = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numer
 const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 const fmtMonthName = new Intl.DateTimeFormat("fr-FR", { month: "long" });
 const fmtShortDate = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit" });
+const fmtBackup = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const fmtShort = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
 const fmtLong = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" });
 const fmtPercent = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
@@ -864,7 +867,7 @@ function updateHomework(fn) {
   dueMemo = new Map();
   renderHomework();
   renderDay();
-  invoke("save_homework", { items: state.homework }).catch((err) => {
+  invoke("save_homework", { items: state.homework }).then(autoBackup.schedule, (err) => {
     state.homework = previous;
     dueMemo = new Map();
     renderHomework();
@@ -1199,6 +1202,39 @@ els.backupExport.addEventListener("click", () => busy(els.backupExport, async ()
   } catch (err) { toast(`Export impossible : ${err}`); }
 }));
 
+// Copie automatique, à côté des données de l'application. Un navigateur ne peut pas écrire
+// un fichier sans fenêtre : seulement dans les applications Windows et Android.
+const AUTO_BACKUP_KEY = "mze-auto-backup"; // { at, place } de la dernière réussite
+const lastAutoBackup = () => { try { return JSON.parse(localStorage.getItem(AUTO_BACKUP_KEY)); } catch { return null; } };
+let autoBackupError = "";
+
+const autoBackup = createAutoBackup({
+  async write() {
+    const { settings, homework, absences } = state;
+    if (!isNative || !settings.autoBackup) return;
+    if (!settings.calendars.length && !homework.length && !absences.length) return; // rien à protéger
+    try {
+      const place = await invoke("auto_backup", { content: makeBackup({ settings, homework, absences }), first: !lastAutoBackup() });
+      autoBackupError = place ? "" : "Indisponible avant Android 10 : utilise « Exporter mes données ».";
+      if (place) localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify({ at: new Date().toISOString(), place }));
+    } catch (err) {
+      autoBackupError = "Le dernier essai a échoué, l'application réessaiera au prochain changement.";
+      console.warn("Sauvegarde auto :", String(err));
+    }
+    renderAutoBackup();
+  },
+});
+
+function renderAutoBackup() {
+  els.autoBackupRow.hidden = !isNative;
+  els.optAutoBackup.checked = state.settings.autoBackup;
+  const last = lastAutoBackup();
+  const done = last && !Number.isNaN(Date.parse(last.at)) ? `Dernière sauvegarde : ${fmtBackup.format(new Date(last.at))}, dans ${last.place}.` : "Pas encore de sauvegarde.";
+  els.autoBackupInfo.textContent = [done, state.settings.autoBackup ? autoBackupError : ""].filter(Boolean).join(" ");
+}
+// L'application peut être fermée juste après : ne pas attendre le délai.
+document.addEventListener("visibilitychange", () => { if (document.hidden) autoBackup.flush(); });
+
 let backup = null;
 const mergeOptions = () => ({ newId: uid, homeworkKey, preferences: els.backupPrefs.checked });
 
@@ -1237,6 +1273,7 @@ els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async 
   }
   state.homework = merged.homework;
   state.absences = merged.absences;
+  autoBackup.schedule();
   backup = null;
   els.backupSheet.close();
   applyTheme(state.settings.theme);
@@ -1262,7 +1299,7 @@ function updateAbsences(fn) {
   state.absences = fn(previous);
   const redraw = () => { renderDay(); renderAbsences(); renderCourseAbsence(); };
   redraw();
-  invoke("save_absences", { items: state.absences }).catch((err) => {
+  invoke("save_absences", { items: state.absences }).then(autoBackup.schedule, (err) => {
     state.absences = previous;
     redraw();
     toast(`Absence non enregistrée : ${err}`);
@@ -1499,6 +1536,7 @@ els.hoursAuto.addEventListener("click", () => saveHours(null));
 
 const absMode = () => document.querySelector('input[name="absMode"]:checked').value;
 let absCourses = []; // cours proposés pour le jour choisi
+let absAutoFree = false; // saisie libre choisie par l'application, faute de cours
 
 /** Heures réelles d'un groupe de cours ; deux cours en même temps comptent une fois. */
 const spanMs = (courses) => courseHours(courses, { from: -Infinity, to: Infinity }).ms;
@@ -1527,7 +1565,13 @@ function renderAbsCourses() {
   absCourses = (day ? state.byDay.get(dayKey(day)) ?? [] : []).filter((c) => !c.allDay)
     .map((c) => { const mark = absenceOf(c); return { c, mark, already: !!mark && isAbsence(mark), checked: false }; });
   els.absCoursesHint.textContent = !day ? "Choisis d'abord une date."
-    : absCourses.length ? "Coche les cours manqués, ou choisis toute la journée." : `Aucun cours trouvé ce jour-là — ${agendaRange()}. Utilise la saisie libre.`;
+    : absCourses.length ? "Coche les cours manqués, ou choisis toute la journée." : `Aucun cours trouvé ce jour-là — ${agendaRange()}. Indique la durée manquée.`;
+  // Jour sans cours : la saisie libre est la seule possible. Retour aux cours si le jour suivant en a.
+  const empty = !!day && !absCourses.length;
+  if (empty ? absMode() === "courses" : absAutoFree) {
+    document.querySelector(`input[name="absMode"][value="${empty ? "free" : "courses"}"]`).checked = true;
+    absAutoFree = empty;
+  }
   setHtml(els.absCourseList, absCourses.map(({ c, mark, already }, i) => {
     const note = already ? " · déjà noté absent" : mark ? " · noté présent" : "";
     return `<li><label class="receive-item"><input type="checkbox" data-i="${i}" ${already ? "checked disabled" : ""}>
@@ -1545,6 +1589,7 @@ function renderAbsSave() {
   els.absAllDay.textContent = `Toute la journée (${fmtDuration(spanMs(all.map((x) => x.c)))})`;
   els.absAllDay.setAttribute("aria-pressed", String(!!open.length && open.every((x) => x.checked)));
   els.absCourses.hidden = free;
+  els.absCoursesHint.hidden = free && !!absCourses.length;
   els.absFree.hidden = !free;
   els.absSave.disabled = !free && !n;
   els.absSave.textContent = !free && n ? `Ajouter ${n > 1 ? `${n} absences` : "l'absence"} (${fmtDuration(spanMs(picked))})` : "Ajouter l'absence";
@@ -1553,13 +1598,14 @@ function renderAbsSave() {
 
 els.absAddBtn.addEventListener("click", () => {
   els.absForm.reset();
+  absAutoFree = false;
   els.absDay.value = els.absDay.max = isoDay(nowWall());
   els.absSubjects.replaceChildren(...knownSubjects().map((s) => new Option(s.subject)));
   renderAbsCourses();
   els.absSheet.showModal();
 });
 els.absDay.addEventListener("change", renderAbsCourses);
-for (const r of document.querySelectorAll('input[name="absMode"]')) r.addEventListener("change", renderAbsSave);
+for (const r of document.querySelectorAll('input[name="absMode"]')) r.addEventListener("change", () => { absAutoFree = false; renderAbsSave(); });
 els.absCourseList.addEventListener("change", (e) => {
   const x = absCourses[Number(e.target.dataset.i)];
   if (x) { x.checked = e.target.checked; renderAbsSave(); }
@@ -1649,6 +1695,48 @@ for (const box of mobileTabBoxes) {
   }));
 }
 for (const btn of document.querySelectorAll("[data-open-tab]")) btn.addEventListener("click", () => switchTab(btn.dataset.openTab));
+
+// ---------- Bouton Retour (Android, application web installée) ----------
+
+const openDialogs = []; // dans l'ordre d'ouverture : la dernière est au-dessus
+const dialogWatcher = new MutationObserver((changes) => {
+  for (const { target } of changes) {
+    const i = openDialogs.indexOf(target);
+    if (target.open && i < 0) openDialogs.push(target);
+    if (!target.open && i >= 0) openDialogs.splice(i, 1);
+  }
+});
+for (const d of document.querySelectorAll("dialog")) dialogWatcher.observe(d, { attributes: true, attributeFilter: ["open"] });
+
+const backHandlers = {
+  closeTop() {
+    const top = openDialogs.filter((d) => d.open).pop();
+    if (top) { top.close(""); return true; } // "" : jamais une confirmation
+    if (state.picking) { setPicking(null); return true; }
+    if (state.tab === "schedule" && isSearching()) { exitSearch(); els.searchInput.blur(); return true; }
+    return false;
+  },
+  goHome() {
+    if (els.app.hidden || state.tab === "schedule") return false;
+    switchTab("schedule");
+    return true;
+  },
+  warn: (left) => toast(`Appuie encore ${left} fois pour quitter`),
+  quit() {},
+};
+
+if (isNative) {
+  // Événement d'Android, sans passer par l'historique. Absent sur PC.
+  if (/Android/.test(navigator.userAgent)) {
+    const press = createBack({ ...backHandlers, quit: () => invoke("leave_app").catch(() => {}) });
+    window.__TAURI__.app.onBackButtonPress(press).catch((err) => console.warn("Bouton Retour :", String(err)));
+  }
+} else if (isStandalone) {
+  watchHistory(window, 2, backHandlers); // au 3e appui, le système ferme l'application
+} else {
+  // Dans un onglet, une seule étape : ne pas retenir quelqu'un qui veut revenir au site précédent.
+  watchHistory(window, 1, { ...backHandlers, warn: () => history.back() });
+}
 
 // ---------------------------------------------------------------------------
 // Campus (src/campus.json, livré avec l'application)
@@ -1924,6 +2012,7 @@ async function changeSettings(fn) {
   renderSettings();
   try {
     state.settings = await invoke("save_settings", { settings: state.settings });
+    autoBackup.schedule();
   } catch (err) {
     state.settings = previous;
     applyTheme(previous.theme);
@@ -1956,6 +2045,7 @@ function renderSettings() {
   els.optLowData.checked = state.settings.lowData;
   els.optFixTimes.checked = state.settings.fixTimes;
   els.optCrashReports.checked = state.settings.crashReports;
+  renderAutoBackup();
   for (const r of document.querySelectorAll('input[name="timezone"]')) r.checked = r.value === state.settings.timezone;
   for (const r of document.querySelectorAll('input[name="theme"]')) r.checked = r.value === state.settings.theme;
   renderStatus();
@@ -1966,7 +2056,7 @@ for (const radio of document.querySelectorAll('input[name="theme"]')) {
   radio.addEventListener("change", () => crossfade(() => { changeSettings((s) => { s.theme = radio.value; }); }));
 }
 
-for (const [el, key] of [[els.optHidePast, "hidePast"], [els.optShowWeekend, "showWeekend"], [els.optLowData, "lowData"], [els.optAnimations, "animations"], [els.optCrashReports, "crashReports"]]) {
+for (const [el, key] of [[els.optHidePast, "hidePast"], [els.optShowWeekend, "showWeekend"], [els.optLowData, "lowData"], [els.optAnimations, "animations"], [els.optCrashReports, "crashReports"], [els.optAutoBackup, "autoBackup"]]) {
   el.addEventListener("change", () => changeSettings((s) => { s[key] = el.checked; }));
 }
 
@@ -2055,6 +2145,7 @@ els.calForm.addEventListener("submit", async (e) => {
     next.calendars = editing ? next.calendars.map((c) => (c.id === draft.id ? draft : c)) : [...next.calendars, draft];
     try {
       state.settings = await invoke("save_settings", { settings: next });
+      autoBackup.schedule();
     } catch (err) {
       state.settings = previous;
       els.calError.textContent = String(err);
@@ -2245,13 +2336,16 @@ function confirmDialog(title, text, okLabel) {
 els.resetBtn.addEventListener("click", async () => {
   const ok = await confirmDialog(
     "Réinitialiser mes données ?",
-    "Tes agendas, le cache de l'emploi du temps, tes devoirs, tes absences et tes réglages seront supprimés de cet appareil. Cette action est définitive.",
+    "Tes agendas, le cache de l'emploi du temps, tes devoirs, tes absences et tes réglages seront supprimés de cet appareil. Cette action est définitive."
+      + (lastAutoBackup() ? " Le fichier de sauvegarde automatique reste en place, puis sera remplacé à ton prochain ajout : copie-le ailleurs si tu veux le garder." : ""),
     "Tout effacer",
   );
   if (!ok) return;
   try {
+    autoBackup.cancel();
+    await autoBackup.flush();
     await invoke("reset_data");
-    for (const k of ["mze-theme", RECENT_KEY, VIEW_KEY, MOTION_KEY, INSTALL_KEY]) { try { localStorage.removeItem(k); } catch {} }
+    for (const k of ["mze-theme", RECENT_KEY, VIEW_KEY, MOTION_KEY, INSTALL_KEY, AUTO_BACKUP_KEY]) { try { localStorage.removeItem(k); } catch {} }
     location.reload();
   } catch (err) {
     toast(`Réinitialisation impossible : ${err}`);
@@ -2304,6 +2398,7 @@ els.onboardingForm.addEventListener("submit", async (e) => {
     showOnboarding(String(err));
     return;
   }
+  autoBackup.schedule();
   rebuild();
   render();
   startTimers();
@@ -2582,6 +2677,7 @@ async function boot() {
   hideSplash().then(() => openLinks(pendingLinks));
   startTimers();
   if (shouldAutoRefresh()) refresh();
+  if (!lastAutoBackup()) autoBackup.schedule(); // première copie des données déjà présentes
 }
 
 boot();
