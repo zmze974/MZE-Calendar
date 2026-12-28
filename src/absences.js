@@ -73,3 +73,61 @@ export function bySubject(records, subjectKey) {
   return [...map.values()].map(({ records: list, ...g }) => ({ ...g, ...totals(list) }))
     .sort((a, b) => b.total - a.total || a.subject.localeCompare(b.subject, "fr"));
 }
+
+// ---------- Ajout manuel ----------
+
+/** Absence saisie à la main, sans cours correspondant dans l'agenda. */
+export const MANUAL = "manual";
+export const isManual = (r) => r.calendarId === MANUAL;
+export const NO_SUBJECT = "Matière non précisée";
+export const MAX_MANUAL_HOURS = 12;
+
+/** « 2 », « 1,5 », « 1h30 », « 2 h » → heures, ou null si ce n'est pas une durée entre 0 et 12 h. */
+export function parseHours(text) {
+  const m = /^(\d{1,2})(?:[.,](\d{1,2})|\s*h\s*([0-5]\d)?)?$/i.exec(String(text ?? "").trim());
+  if (!m) return null;
+  const hours = m[3] ? Number(m[1]) + Number(m[3]) / 60 : Number(`${m[1]}.${m[2] ?? 0}`);
+  return hours > 0 && hours <= MAX_MANUAL_HOURS ? hours : null;
+}
+
+/** @param start instant réel ; seuls le jour et la durée sont affichés pour ces absences. */
+export function manualRecord({ id, start, hours, subject = "", status }, now = new Date()) {
+  return {
+    id: `${MANUAL}|${id}`, calendarId: MANUAL, subject: subject.trim() || NO_SUBJECT, courseType: null, location: null,
+    start: start.toISOString(), end: new Date(start.getTime() + Math.round(hours * 60) * 60_000).toISOString(),
+    status, reason: "", updatedAt: now.toISOString(),
+  };
+}
+
+// ---------- Volume annuel et seuils ----------
+
+/** Année universitaire : du 1er août au 31 juillet (la rentrée à La Réunion est en août). */
+export function academicYear(day) {
+  const y = day.getFullYear() - (day.getMonth() < 7 ? 1 : 0);
+  return { from: new Date(y, 7, 1), to: new Date(y + 1, 7, 1) };
+}
+
+/** Heures de cours entre deux dates. Deux cours en même temps ne comptent qu'une fois. */
+export function courseHours(courses, { from, to }) {
+  const list = courses.filter((c) => !c.allDay && c.s >= from && c.s < to && c.e > c.s).sort((a, b) => a.s - b.s);
+  let ms = 0, end = 0;
+  for (const c of list) {
+    ms += Math.max(0, c.e - Math.max(+c.s, end));
+    end = Math.max(end, +c.e);
+  }
+  return { ms, first: list[0]?.s ?? null, last: list.at(-1)?.s ?? null };
+}
+
+/** Une jauge passe à l'orange à partir de 80 % du seuil. */
+const NEAR = 0.8;
+
+/** Seuils : 5 % d'absences non justifiées, 10 % d'absences au total. Vide si le volume est inconnu. */
+export function quotas(records, totalMs) {
+  if (!(totalMs > 0)) return [];
+  const t = totals(records);
+  return [[5, t.unjustified], [10, t.total]].map(([limit, ms]) => {
+    const limitMs = totalMs * limit / 100;
+    return { limit, ms, totalMs, limitMs, percent: ms / totalMs * 100, leftMs: Math.max(0, limitMs - ms),
+      level: ms > limitMs ? "over" : ms >= limitMs * NEAR ? "near" : "ok" };
+  });
+}

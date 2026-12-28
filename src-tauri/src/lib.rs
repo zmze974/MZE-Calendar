@@ -41,6 +41,7 @@ const CRASH_FILE: &str = "crash.json";
 /// Onglets déplaçables de la barre du bas (mobile) : 2 au plus, entre Emploi du temps et Réglages.
 const OPTIONAL_TABS: [&str; 3] = ["homework", "absences", "campus"];
 const MAX_OPTIONAL_TABS: usize = 2;
+const MAX_YEAR_HOURS: u32 = 3000;
 /// Identifiant de l'agenda créé à l'onboarding (et lors de la migration v0.0.x).
 const MAIN_ID: &str = "main";
 const DEFAULT_COLOR: &str = "#0A84FF";
@@ -92,6 +93,8 @@ pub struct Settings {
     pub mobile_tabs: Vec<String>,
     /// Sans effet si l'application est compilée sans DSN.
     pub crash_reports: bool,
+    /// Volume horaire annuel saisi à la main ; `None` = calculé depuis l'agenda.
+    pub year_hours: Option<u32>,
     /// `None` = suivre le réglage du système.
     pub animations: Option<bool>,
     /// Lien unique des versions 0.0.x, converti en agenda par `migrate`.
@@ -115,6 +118,7 @@ impl Default for Settings {
             timezone: "local".into(),
             mobile_tabs: vec!["homework".into(), "campus".into()],
             crash_reports: true,
+            year_hours: None,
             animations: None,
             ics_url: None,
         }
@@ -146,6 +150,7 @@ impl Settings {
         if self.timezone != "reunion" {
             self.timezone = "local".into();
         }
+        self.year_hours = self.year_hours.filter(|h| (1..=MAX_YEAR_HOURS).contains(h));
         self.mobile_tabs = OPTIONAL_TABS
             .iter()
             .filter(|t| self.mobile_tabs.iter().any(|x| x == *t))
@@ -635,9 +640,10 @@ mod tests {
 
     #[test]
     fn sanitizes_settings() {
-        let raw = r##"{"calendars":[{"id":"a","name":"A","color":"red;x:y","url":"webcal://x.fr/a"}],"theme":"??"}"##;
+        let raw = r##"{"calendars":[{"id":"a","name":"A","color":"red;x:y","url":"webcal://x.fr/a"}],"theme":"??","yearHours":9000}"##;
         let s = serde_json::from_str::<Settings>(raw).unwrap().sanitize().unwrap();
         assert_eq!((s.theme.as_str(), s.calendars[0].color.as_str()), ("dark", DEFAULT_COLOR));
+        assert_eq!(s.year_hours, None);
         assert_eq!(s.calendars[0].url, "https://x.fr/a");
         let bad = r##"{"calendars":[{"id":" ","name":"A","color":"#0A84FF","url":"https://x.fr"}]}"##;
         assert!(serde_json::from_str::<Settings>(bad).unwrap().sanitize().is_err());

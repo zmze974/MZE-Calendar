@@ -3,13 +3,14 @@ import { invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform
 import { setHtml } from "./dom.js";
 import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
 import { buildIcs } from "./ics-export.js";
-import { STATUS, bySubject, durationMs, filterRecords, findRecord, isAbsence, setRecord, totals } from "./absences.js";
+import { MAX_MANUAL_HOURS, STATUS, academicYear, bySubject, courseHours, durationMs, filterRecords, findRecord, isAbsence, isManual, manualRecord, parseHours, quotas, setRecord, totals } from "./absences.js";
 import { isoDay, parseDay, parseQuick } from "./quick-add.js";
-import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
+import { UNDO_MS, takeOut } from "./undo.js";
+import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, MAX_YEAR_HOURS, validYearHours, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-const VERSION = "0.9.0-beta.1"; // vérifié par tests/version.test.mjs
+const VERSION = "0.9.0-beta.2"; // vérifié par tests/version.test.mjs
 const PRIVACY_URL = "https://zmze974.github.io/MZE-Calendar/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
@@ -46,9 +47,11 @@ const els = Object.fromEntries([
  "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn",
   "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
   "hwView", "hwCount", "hwTitle", "hwBadge",
-  "absBtn", "absTitle", "absCount", "absSummary", "absHistory", "absFilter", "absSubject", "absPeriod",
+  "mirrorTabs", "absAddBtn", "absQuotas", "absSheet", "absForm", "absDay", "absCourses", "absCoursesHint", "absCourseList", "absFree", "absHours", "absFreeSubject", "absSubjects", "absJustified", "absError", "absSave",
+  "hoursSheet", "hoursInfo", "hoursForm", "hoursInput", "hoursError", "hoursAuto",
+  "absTitle", "absCount", "absSummary", "absHistory", "absFilter", "absSubject", "absPeriod",
   "absGroup", "absReasonRow", "absReason", "absClear",
-  "quickForm", "quickInput", "quickPreview", "quickSubject", "quickDay", "quickText", "quickWhen", "hwShareAll", "hwImportBtn",
+  "quickForm", "quickInput", "quickPreview", "quickSubject", "quickDay", "quickText", "quickWhen", "hwShareAll", "hwImportBtn", "hwShareRow", "hwSelectBar", "hwSelectAll", "hwSelectCancel", "hwSelectShare", "courseHw",
   "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
   "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
   "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
@@ -61,7 +64,7 @@ const els = Object.fromEntries([
 ].map((id) => [id, $(id)]));
 
 const state = {
-  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"] },
+  settings: { calendars: [], theme: "dark", hidePast: false, showWeekend: false, lowData: false, animations: null, fixTimes: false, timezone: "local", mobileTabs: ["homework", "campus"], yearHours: null },
   offline: !navigator.onLine,
   cache: { calendars: {} },
   courses: [],          // cours des agendas visibles, triés
@@ -78,6 +81,7 @@ const state = {
   errors: new Map(),    // id d'agenda → message
   lastAttempt: 0,
   sheetCourse: null,
+  picking: null,        // identifiants cochés pendant un partage groupé (null = liste normale)
   editing: null,        // agenda en cours de modification (null = nouveau)
 };
 
@@ -98,6 +102,7 @@ const fmtTitle = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numer
 const fmtMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 const fmtMonthName = new Intl.DateTimeFormat("fr-FR", { month: "long" });
 const fmtShortDate = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit" });
+const fmtPercent = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 const fmtDay = new Intl.DateTimeFormat("fr-FR", { weekday: "short", day: "numeric", month: "short" });
 
 function fmtSync(date) {
@@ -330,7 +335,7 @@ const ICON_CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" 
 const ICON_CAL = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>';
 const ICON_EMPTY = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="4"/><path d="M3 10h18M8 3v4M16 3v4M9 15.5l2 2 4-4"/></svg>';
 const ICON_SHARE = els.hwShareAll.querySelector("svg").outerHTML;
-const ICON_ABSENT = els.absBtn.innerHTML;
+const ICON_ABSENT = document.querySelector('.tab[data-tab="absences"] svg').outerHTML;
 const ICON_HW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/></svg>';
 const ICON_TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-13M9 7V4h6v3"/></svg>';
 const ICON_EDIT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4"/></svg>';
@@ -682,11 +687,24 @@ async function busy(btn, action) {
   try { await action(); } finally { btn.removeAttribute("aria-busy"); }
 }
 
-function toast(msg) {
-  els.toast.textContent = msg;
+/** Bandeau du bas ; `undo` ajoute un bouton « Annuler », visible 5 secondes. */
+function toast(msg, undo = null) {
+  const text = document.createElement("span");
+  text.textContent = msg;
+  els.toast.replaceChildren(text);
+  const hide = () => els.toast.classList.remove("show");
+  if (undo) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "text-btn";
+    btn.textContent = "Annuler";
+    btn.addEventListener("click", () => { btn.disabled = true; hide(); undo(); }, { once: true });
+    els.toast.append(btn);
+  }
+  els.toast.classList.toggle("has-action", !!undo);
   els.toast.classList.add("show");
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => els.toast.classList.remove("show"), 3200);
+  toast.t = setTimeout(hide, undo ? UNDO_MS : 3200);
 }
 
 function announce(msg) {
@@ -779,7 +797,7 @@ function openCourse(c) {
   state.sheetCourse = c;
   els.courseTitle.textContent = c.subject;
   const rows = [
-    `<p class="info-line">${ICON_CLOCK}<span>${esc(fmtTitle.format(c.s))}${c.allDay ? " · toute la journée" : ` · ${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}`}</span></p>`,
+    `<p class="info-line">${ICON_CLOCK}<span>${esc(fmtTitle.format(c.s))}${c.allDay ? " · toute la journée" : c.manual ? ` · ${fmtDuration(c.e - c.s)}` : ` · ${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}`}</span></p>`,
   ];
   if (c.corrected) {
     const [s, e] = c.original;
@@ -792,6 +810,8 @@ function openCourse(c) {
   setHtml(els.courseInfo, rows.join(""));
   els.courseInfo.style.setProperty("--c", courseColor(c));
   els.shareCourse.hidden = !navigator.share;
+  // Absence saisie à la main : ce n'est pas un cours, donc ni copie ni devoir.
+  els.courseHw.hidden = els.copyCourse.parentElement.hidden = !!c.manual;
   els.hwText.value = "";
   renderCourseHomework();
   renderCourseAbsence();
@@ -852,6 +872,7 @@ function updateHomework(fn) {
 }
 
 function homeworkItem({ h, due }, now) {
+  const picking = !!state.picking;
   const color = due ? courseColor(due) : subjectColor(h.subject);
   let when = "Prochain cours introuvable dans l'emploi du temps";
   let cls = "";
@@ -861,14 +882,19 @@ function homeworkItem({ h, due }, now) {
     if (!h.done && limit <= now) { when = `${due.session ? "Cours passé" : "Date passée"} (${fmtDay.format(due.s)})`; cls = " late"; }
     else if (!h.done && due.s - now < DAY_MS) cls = " soon";
   }
-  return `<li class="hw-item${h.done ? " done" : ""}" data-css="--c:${color}">
-    <input type="checkbox" class="hw-check" data-id="${esc(h.id)}" ${h.done ? "checked" : ""}
-           aria-label="${esc(`${h.done ? "Fait" : "À faire"} : ${h.text}, ${h.subject}`)}">
-    <div class="hw-body">
+  const body = `<div class="hw-body">
       <p class="hw-subject">${esc(h.subject)}</p>
       <p class="hw-text">${esc(h.text)}</p>
       <p class="hw-due${cls}">${esc(when)}</p>
-    </div>
+    </div>`;
+  if (picking) {
+    return `<li><label class="hw-item hw-pick" data-css="--c:${color}">
+      <input type="checkbox" data-pick="${esc(h.id)}" ${state.picking.has(h.id) ? "checked" : ""}>${body}</label></li>`;
+  }
+  return `<li class="hw-item${h.done ? " done" : ""}" data-css="--c:${color}">
+    <input type="checkbox" class="hw-check" data-id="${esc(h.id)}" ${h.done ? "checked" : ""}
+           aria-label="${esc(`${h.done ? "Fait" : "À faire"} : ${h.text}, ${h.subject}`)}">
+    ${body}
     <button type="button" class="icon-btn small" data-share="${esc(h.id)}" aria-label="${esc(`Partager le devoir : ${h.text}`)}">${ICON_SHARE}</button>
     <button type="button" class="icon-btn small" data-del="${esc(h.id)}" aria-label="${esc(`Supprimer le devoir : ${h.text}`)}">${ICON_TRASH}</button>
   </li>`;
@@ -884,7 +910,13 @@ function renderHomework() {
   els.hwBadge.textContent = todo.length > 99 ? "99+" : String(todo.length);
   els.hwBadge.setAttribute("aria-label", plural(todo.length, "devoir") + " à faire");
   els.hwShareAll.disabled = !todo.length;
+  if (state.picking) {
+    // Un devoir supprimé ou fini entre-temps n'est plus partageable.
+    const ids = new Set(todo.map((x) => x.h.id));
+    state.picking = ids.size ? new Set([...state.picking].filter((id) => ids.has(id))) : null;
+  }
   els.hwCount.textContent = todo.length ? `${todo.length} à faire` : "Tout est fait";
+  renderPickBar();
 
   if (!items.length) {
     setHtml(els.hwView, `<div class="empty-state">${ICON_HW}<strong>Aucun devoir</strong>
@@ -894,10 +926,16 @@ function renderHomework() {
   const section = (title, list) => list.length
     ? `<section class="hw-section" aria-label="${esc(title)}"><h2>${esc(title)}</h2><ul class="card hw-list">${list.map((x) => homeworkItem(x, now)).join("")}</ul></section>`
     : "";
-  setHtml(els.hwView, section("À faire", todo) + section("Terminés", done));
+  setHtml(els.hwView, section("À faire", todo) + (state.picking ? "" : section("Terminés", done)));
 }
 
 els.hwView.addEventListener("change", (e) => {
+  const pick = e.target.dataset.pick;
+  if (pick) {
+    if (e.target.checked) state.picking.add(pick); else state.picking.delete(pick);
+    renderPickBar();
+    return;
+  }
   const box = e.target.closest(".hw-check");
   if (!box) return;
   const id = box.dataset.id;
@@ -915,9 +953,11 @@ els.hwView.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-del]");
   if (!btn) return;
   const id = btn.dataset.del;
-  updateHomework((list) => list.filter((h) => h.id !== id));
-  toast("Devoir supprimé");
-  els.hwTitle.focus();
+  const out = takeOut(state.homework, id);
+  if (!out) return;
+  updateHomework(() => out.rest);
+  toast("Devoir supprimé", () => { updateHomework(out.undo); announce("Devoir restauré"); });
+  els.hwTitle.focus({ preventScroll: true });
 });
 
 // ---------- Ajout rapide ----------
@@ -1021,26 +1061,61 @@ function drawQr(text) {
 }
 
 function shareHomework(list) {
-  const items = list.slice(0, MAX_SHARED).map((h) => ({ subject: h.subject, text: h.text, day: homeworkDay(h) }));
+  const items = list.map((h) => ({ subject: h.subject, text: h.text, day: homeworkDay(h) }));
   if (!items.length) return;
   const code = encodeHomework(items);
+  if (items.length > MAX_SHARED || code.length > MAX_CODE) {
+    toast(`Trop de devoirs pour un seul partage (${MAX_SHARED} au plus) : réduis la sélection.`);
+    return;
+  }
   const link = LINK_PREFIX + code;
   const fits = link.length <= MAX_QR_CHARS;
-  els.shareInfo.textContent = `${plural(items.length, "devoir")}${list.length > items.length ? ` sur ${list.length} (${MAX_SHARED} au plus par partage)` : ""}. Seuls la matière, le texte et la date sont partagés.`;
+  els.shareInfo.textContent = `${plural(items.length, "devoir")}. Seuls la matière, le texte et la date sont partagés.`;
   els.shareQr.replaceChildren(...(fits ? [drawQr(link)] : []));
   els.shareQr.hidden = !fits;
   els.shareQrHint.textContent = fits
     ? "À scanner avec l'appareil photo d'un téléphone Android où MZE Calendar est installé. Sinon, envoie le code texte."
-    : "Trop de texte pour un QR code lisible : envoie le code texte, ou partage les devoirs un par un.";
+    : "Trop de contenu pour un QR code facile à scanner. Envoie le code texte ci-dessous, ou sélectionne moins de devoirs.";
   els.shareCode.value = code;
   els.shareSend.hidden = !navigator.share;
   els.shareSheet.showModal();
 }
 
+// ---------- Sélection de plusieurs devoirs ----------
+
+const pickable = () => state.homework.filter((h) => !h.done);
+
+function renderPickBar() {
+  const on = !!state.picking, n = state.picking?.size ?? 0;
+  els.hwSelectBar.hidden = !on;
+  els.hwShareRow.hidden = els.quickForm.hidden = on;
+  if (!on) return;
+  els.hwCount.textContent = n ? `${n} sélectionné${n > 1 ? "s" : ""}` : "Choisis les devoirs à partager";
+  els.hwSelectAll.textContent = n === pickable().length ? "Tout désélectionner" : "Tout sélectionner";
+  els.hwSelectShare.disabled = !n;
+  els.hwSelectShare.textContent = n ? `Partager (${n})` : "Partager";
+}
+
+function setPicking(ids) {
+  state.picking = ids;
+  renderHomework();
+}
+
 els.hwShareAll.addEventListener("click", () => {
-  const due = (h) => dueCourse(h)?.s ?? Infinity;
-  shareHomework(state.homework.filter((h) => !h.done).sort((a, b) => due(a) - due(b)));
+  setPicking(new Set());
+  window.scrollTo(0, 0);
+  els.hwTitle.focus({ preventScroll: true });
 });
+els.hwSelectCancel.addEventListener("click", () => { setPicking(null); els.hwShareAll.focus(); });
+els.hwSelectAll.addEventListener("click", () => {
+  const all = pickable();
+  setPicking(new Set(state.picking.size === all.length ? [] : all.map((h) => h.id)));
+});
+els.hwSelectShare.addEventListener("click", () => {
+  const due = (h) => dueCourse(h)?.s ?? Infinity;
+  shareHomework(pickable().filter((h) => state.picking.has(h.id)).sort((a, b) => due(a) - due(b)));
+});
+els.shareSheet.addEventListener("close", () => { if (state.picking) setPicking(null); });
 els.shareCode.addEventListener("focus", () => els.shareCode.select());
 els.shareCopy.addEventListener("click", async () => {
   toast((await copyText(els.shareCode.value)) ? "Code copié" : "Copie impossible sur cet appareil");
@@ -1068,7 +1143,9 @@ function renderReceived() {
       });
     } catch (err) { els.receiveError.textContent = err.message; }
   }
-  setHtml(els.receiveList, received.map(({ item, duplicate, checked }, i) => {
+  const doubles = received.filter((r) => r.duplicate).length;
+  const summary = received.length ? `<li class="hint">${plural(received.length, "devoir")} dans ce partage${doubles ? ` · ${plural(doubles, "doublon")} ignoré${doubles > 1 ? "s" : ""}` : ""}</li>` : "";
+  setHtml(els.receiveList, summary + received.map(({ item, duplicate, checked }, i) => {
     const due = dueCourse(item);
     return `<li><label class="receive-item"><input type="checkbox" data-i="${i}" ${checked ? "checked" : ""} ${duplicate ? "disabled" : ""}>
       <span class="row-text"><span>${esc(item.text)}</span><small>${esc(`${item.subject} · ${due ? fmtDue(due) : "sans date"}${duplicate ? " · déjà présent" : ""}`)}</small></span></label></li>`;
@@ -1200,6 +1277,7 @@ function renderCourseAbsence() {
   els.absReasonRow.hidden = mark?.status !== "justified";
   if (document.activeElement !== els.absReason) els.absReason.value = mark?.reason ?? "";
   els.absClear.hidden = !mark;
+  els.absClear.textContent = mark && isAbsence(mark) ? "Supprimer cette absence" : "Effacer le marquage";
 }
 
 function markCourse(status) {
@@ -1217,21 +1295,30 @@ els.absClear.addEventListener("click", () => {
   const mark = state.sheetCourse && absenceOf(state.sheetCourse);
   if (!mark) return;
   els.absReason.value = "";
-  updateAbsences((list) => list.filter((r) => r.id !== mark.id));
-  announce("Marquage effacé");
-  els.absGroup.querySelector("input")?.focus();
+  els.courseSheet.close(); // le bandeau « Annuler » est sous la fiche
+  removeAbsence(mark.id);
 });
+
+function removeAbsence(id) {
+  const out = takeOut(state.absences, id);
+  if (!out) return;
+  const what = isAbsence(out.item) ? "Absence" : "Présence";
+  updateAbsences(() => out.rest);
+  toast(`${what} supprimée`, () => { updateAbsences(out.undo); announce(`${what} restaurée`); });
+}
 
 /** Cours reconstitué depuis le relevé, quand l'agenda ne le contient plus. */
 function courseFromRecord(r) {
   const cal = state.settings.calendars.find((c) => c.id === r.calendarId)
-    ?? { id: r.calendarId, name: "Agenda supprimé", color: CAL_COLORS[0][0], url: "" };
+    ?? { id: r.calendarId, name: isManual(r) ? "Ajout manuel" : "Agenda supprimé", color: CAL_COLORS[0][0], url: "" };
   const s = wall(r.start);
   return { key: r.id, session: r.id, cal, subject: r.subject, courseType: r.courseType, location: r.location, details: [],
-    s, e: wall(r.end), sessionStart: s, anchor: new Date(r.start), part: 0, corrected: false, allDay: false };
+    s, e: wall(r.end), sessionStart: s, anchor: new Date(r.start), part: 0, corrected: false, allDay: false,
+    manual: isManual(r) };
 }
 
 function renderAbsences() {
+  renderQuotas();
   const t = totals(state.absences);
   els.absCount.textContent = t.count ? plural(t.count, "absence") : "Aucune absence";
   const subjects = bySubject(state.absences, subjectKey);
@@ -1262,27 +1349,152 @@ function renderAbsences() {
   const list = filterRecords(state.absences, { filter: els.absFilter.value, subject: chosen, since }, subjectKey);
   if (!list.length) {
     setHtml(els.absHistory, `<div class="empty-state">${ICON_ABSENT}<strong>${state.absences.length ? "Rien pour ces filtres" : "Aucun relevé"}</strong>
-      <span>${state.absences.length ? "Change le statut, la matière ou la période." : "Touche un cours commencé ou passé pour indiquer si tu étais présent ou absent."}</span></div>`);
+      <span>${state.absences.length ? "Change le statut, la matière ou la période." : "Touche « Ajouter une absence », ou un cours commencé ou passé dans l'emploi du temps."}</span></div>`);
     return;
   }
   const sum = list.filter(isAbsence).reduce((n, r) => n + durationMs(r), 0);
   setHtml(els.absHistory, `<p class="search-count">${`${list.length} cours`}${sum ? ` · ${fmtDuration(sum)} manquées` : ""}</p>
     <ul class="card list">${list.map((r) => {
       const s = wall(r.start), e = wall(r.end);
-      return `<li><button type="button" class="abs-item" data-abs="${esc(r.id)}">
+      const when = isManual(r) ? fmtDuration(durationMs(r)) : `${fmtTime.format(s)} – ${fmtTime.format(e)}`;
+      return `<li class="abs-line"><button type="button" class="abs-item" data-abs="${esc(r.id)}">
         <span class="row-text"><span>${esc(r.subject)}</span>
-          <small>${esc(`${fmtDay.format(s)} · ${fmtTime.format(s)} – ${fmtTime.format(e)}${r.reason ? ` · ${r.reason}` : ""}`)}</small></span>
-        <span class="abs-chip ${esc(r.status)}">${STATUS[r.status]}</span></button></li>`;
+          <small>${esc(`${fmtDay.format(s)} · ${when}${r.reason ? ` · ${r.reason}` : ""}`)}</small></span>
+        <span class="abs-chip ${esc(r.status)}">${STATUS[r.status]}</span></button>
+        <button type="button" class="icon-btn small" data-abs-del="${esc(r.id)}" aria-label="${esc(`Supprimer : ${r.subject}, ${fmtDay.format(s)}`)}">${ICON_TRASH}</button></li>`;
     }).join("")}</ul>`);
 }
 
 for (const el of [els.absFilter, els.absSubject, els.absPeriod]) el.addEventListener("change", renderAbsences);
 els.absHistory.addEventListener("click", (e) => {
+  const del = e.target.closest("[data-abs-del]")?.dataset.absDel;
+  if (del) { removeAbsence(del); els.absTitle.focus({ preventScroll: true }); return; }
   const id = e.target.closest("[data-abs]")?.dataset.abs;
   const r = state.absences.find((x) => x.id === id);
   if (r) openCourse(state.byKey.get(id) ?? courseFromRecord(r));
 });
-els.absBtn.addEventListener("click", () => switchTab("absences"));
+
+// ---------- Seuils 5 % / 10 % ----------
+
+/** Volume annuel : saisi à la main, sinon calculé sur le premier agenda (les autres peuvent être ceux d'amis). */
+function yearVolume() {
+  const year = academicYear(nowWall());
+  const cal = state.settings.calendars[0];
+  const auto = courseHours(cal ? coursesOf(cal) : [], year);
+  const manual = state.settings.yearHours;
+  return { year, cal, auto, manual, ms: manual ? manual * 3_600_000 : auto.ms };
+}
+
+const fmtHours = (ms) => (ms >= 60_000 ? fmtDuration(ms) : "0 h");
+const LEVELS = { ok: "OK", near: "Proche du seuil", over: "Seuil dépassé" };
+
+function renderQuotas() {
+  const v = yearVolume();
+  const inYear = state.absences.filter((r) => { const s = wall(r.start); return s >= v.year.from && s < v.year.to; });
+  const gauges = quotas(inYear, v.ms).map((q) => `
+    <div class="quota ${q.level}">
+      <p class="quota-head"><strong>Seuil ${q.limit} %</strong><span class="quota-level">${LEVELS[q.level]}</span></p>
+      <p class="quota-value"><span>${q.limit === 5 ? "Absences non justifiées" : "Total des absences"}</span>
+        <strong>${fmtHours(q.ms)} / ${fmtHours(q.totalMs)} — ${fmtPercent.format(q.percent)} %</strong></p>
+      <span class="quota-bar" aria-hidden="true"><i data-css="width:${Math.min(100, q.percent / q.limit * 100).toFixed(1)}%"></i></span>
+      <small>${q.level === "over" ? `${fmtHours(q.ms - q.limitMs)} au-dessus du seuil (${fmtHours(q.limitMs)})` : `Reste ${fmtHours(q.leftMs)} avant le seuil (${fmtHours(q.limitMs)})`}</small>
+    </div>`).join("");
+  const source = v.manual ? "Volume annuel saisi à la main."
+    : v.auto.ms ? `Calculé sur « ${v.cal.name} », du ${fmtDay.format(v.auto.first)} au ${fmtDay.format(v.auto.last)}. Ajuste-le si l'agenda ne couvre pas toute l'année.`
+      : "Aucun cours trouvé cette année : indique ton volume annuel pour voir les seuils.";
+  setHtml(els.absQuotas, `<section class="card quotas" aria-label="Seuils d'absence">${gauges}
+    <div class="quota-foot"><small>${esc(source)}</small><button type="button" class="text-btn small" data-hours="">${v.ms ? "Ajuster" : "Indiquer"}</button></div></section>`);
+}
+
+els.absQuotas.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-hours]")) return;
+  const v = yearVolume();
+  els.hoursInfo.textContent = v.auto.ms
+    ? `Ton agenda contient ${fmtDuration(v.auto.ms)} de cours pour cette année universitaire (août à juillet).`
+    : "Ton agenda ne contient pas de cours pour cette année universitaire (août à juillet).";
+  els.hoursInput.value = v.manual ?? (Math.round(v.auto.ms / 3_600_000) || "");
+  els.hoursError.textContent = "";
+  els.hoursAuto.hidden = !v.manual;
+  els.hoursSheet.showModal();
+});
+
+async function saveYearHours(hours) {
+  els.hoursSheet.close();
+  await changeSettings((s) => { s.yearHours = hours; });
+  renderAbsences();
+}
+els.hoursForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const hours = /^\d+$/.test(els.hoursInput.value.trim()) ? Number(els.hoursInput.value) : NaN;
+  if (!validYearHours(hours)) { els.hoursError.textContent = `Indique un nombre d'heures entre 1 et ${MAX_YEAR_HOURS}.`; els.hoursInput.focus(); return; }
+  saveYearHours(hours);
+});
+els.hoursAuto.addEventListener("click", () => saveYearHours(null));
+
+// ---------- Ajouter une absence ----------
+
+const absMode = () => document.querySelector('input[name="absMode"]:checked').value;
+let absCourses = []; // cours proposés pour le jour choisi
+
+function renderAbsCourses() {
+  const day = parseDay(els.absDay.value);
+  absCourses = (day ? state.byDay.get(dayKey(day)) ?? [] : []).filter((c) => !c.allDay)
+    .map((c) => { const mark = absenceOf(c); return { c, mark, already: !!mark && isAbsence(mark), checked: false }; });
+  els.absCoursesHint.textContent = !day ? "Choisis d'abord une date."
+    : absCourses.length ? "Coche les cours manqués." : "Aucun cours ce jour-là dans ton agenda. Utilise la saisie libre.";
+  setHtml(els.absCourseList, absCourses.map(({ c, mark, already }, i) => {
+    const note = already ? " · déjà noté absent" : mark ? " · noté présent" : "";
+    return `<li><label class="receive-item"><input type="checkbox" data-i="${i}" ${already ? "checked disabled" : ""}>
+      <span class="row-text"><span>${esc(c.subject)}</span><small>${esc(`${fmtTime.format(c.s)} – ${fmtTime.format(c.e)}${note}`)}</small></span></label></li>`;
+  }).join(""));
+  renderAbsSave();
+}
+
+function renderAbsSave() {
+  const free = absMode() === "free";
+  const n = absCourses.filter((x) => x.checked).length;
+  els.absCourses.hidden = free;
+  els.absFree.hidden = !free;
+  els.absSave.disabled = !free && !n;
+  els.absSave.textContent = !free && n > 1 ? `Ajouter ${n} absences` : "Ajouter l'absence";
+  els.absError.textContent = "";
+}
+
+els.absAddBtn.addEventListener("click", () => {
+  els.absForm.reset();
+  els.absDay.value = els.absDay.max = isoDay(nowWall());
+  els.absSubjects.replaceChildren(...knownSubjects().map((s) => new Option(s.subject)));
+  renderAbsCourses();
+  els.absSheet.showModal();
+});
+els.absDay.addEventListener("change", renderAbsCourses);
+for (const r of document.querySelectorAll('input[name="absMode"]')) r.addEventListener("change", renderAbsSave);
+els.absCourseList.addEventListener("change", (e) => {
+  const x = absCourses[Number(e.target.dataset.i)];
+  if (x) { x.checked = e.target.checked; renderAbsSave(); }
+});
+els.absForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const fail = (msg, el) => { els.absError.textContent = msg; el.focus(); };
+  const status = els.absJustified.checked ? "justified" : "unjustified";
+  const day = parseDay(els.absDay.value);
+  if (!day || day > nowWall()) return fail("Choisis une date passée ou celle d'aujourd'hui.", els.absDay);
+  let count = 1;
+  if (absMode() === "free") {
+    const hours = parseHours(els.absHours.value);
+    if (!hours) return fail(`Indique une durée jusqu'à ${MAX_MANUAL_HOURS} h, par exemple 2 ou 1,5.`, els.absHours);
+    day.setHours(12); // seul le jour compte : midi évite de changer de date avec le fuseau
+    const record = manualRecord({ id: uid(), start: toInstant(day), hours, subject: els.absFreeSubject.value, status });
+    updateAbsences((list) => [...list, record]);
+  } else {
+    const chosen = absCourses.filter((x) => x.checked);
+    if (!chosen.length) return;
+    count = chosen.length;
+    updateAbsences((list) => chosen.reduce((l, { c }) => setRecord(l, c, status, { s: toInstant(c.s), e: toInstant(c.e) }), list));
+  }
+  els.absSheet.close();
+  toast(count > 1 ? `${count} absences ajoutées` : "Absence ajoutée");
+});
 
 // ---------------------------------------------------------------------------
 // Onglets
@@ -1325,6 +1537,20 @@ function renderTabbar() {
     box.disabled = !on && chosen.length >= MAX_OPTIONAL_TABS;
     document.querySelector(`.tab[data-tab="${box.dataset.mobileTab}"]`).classList.toggle("off-mobile", !on);
   }
+  // L'onglet retiré de la barre du bas passe en haut à droite de l'emploi du temps.
+  const hidden = mobileTabBoxes.map((b) => b.dataset.mobileTab).filter((t) => !chosen.includes(t));
+  if (els.mirrorTabs.dataset.tabs === hidden.join()) return;
+  els.mirrorTabs.dataset.tabs = hidden.join();
+  els.mirrorTabs.replaceChildren(...hidden.map((name) => {
+    const tab = document.querySelector(`.tab[data-tab="${name}"]`);
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mirror-tab";
+    btn.dataset.openTab = name;
+    btn.append(...[tab.querySelector("svg"), tab.querySelector("span")].map((el) => el.cloneNode(true)));
+    btn.addEventListener("click", () => switchTab(name));
+    return btn;
+  }));
 }
 for (const box of mobileTabBoxes) {
   box.addEventListener("change", () => changeSettings((s) => {

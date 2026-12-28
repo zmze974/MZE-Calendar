@@ -5,9 +5,9 @@
 import { parseDay } from "./quick-add.js";
 
 export const LINK_PREFIX = "mzecal://homework?d=";
-export const MAX_SHARED = 30;
+export const MAX_SHARED = 100;
 export const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
-const MAX_CODE = 40_000;
+export const MAX_CODE = 40_000;
 /** Au-delà, un QR code devient trop dense pour l'appareil photo d'un téléphone. */
 export const MAX_QR_CHARS = 1200;
 
@@ -15,6 +15,10 @@ export const OPTIONAL_TABS = ["homework", "absences", "campus"];
 /** Version web : agenda importé depuis un fichier, sans adresse à synchroniser. */
 export const FILE_URL = "local:";
 export const isFileUrl = (url) => typeof url === "string" && url.startsWith(FILE_URL) && url.length > FILE_URL.length;
+
+/** Volume horaire annuel saisi à la main, en heures (`null` = calcul automatique). */
+export const MAX_YEAR_HOURS = 3000;
+export const validYearHours = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_YEAR_HOURS;
 
 const LIMITS = { calendars: 50, homework: 5000, absences: 20_000 };
 
@@ -114,6 +118,7 @@ function readPreferences(s) {
   if (["local", "reunion"].includes(s.timezone)) out.timezone = s.timezone;
   for (const k of ["hidePast", "showWeekend", "lowData", "fixTimes"]) if (typeof s[k] === "boolean") out[k] = s[k];
   if (s.animations === null || typeof s.animations === "boolean") out.animations = s.animations;
+  if (s.yearHours === null || validYearHours(s.yearHours)) out.yearHours = s.yearHours;
   if (Array.isArray(s.mobileTabs)) out.mobileTabs = OPTIONAL_TABS.filter((t) => s.mobileTabs.includes(t)).slice(0, 2);
   return out;
 }

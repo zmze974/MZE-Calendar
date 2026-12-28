@@ -147,7 +147,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .form-card { display: grid; gap: 12px; padding: 16px; }
 .form-card label, .swatches legend { font-weight: 600; font-size: 15px; }
-.form-card input[type="url"], .form-card input[type="text"], .form-card textarea {
+.form-card input[type="url"], .form-card input[type="text"], .form-card input[type="date"], .form-card textarea {
   width: 100%;
   min-height: 48px;
   padding: 13px 14px;
@@ -695,6 +695,9 @@ label.row { cursor: pointer; }
   z-index: 20;
 }
 .toast.show { opacity: 1; translate: -50% 0; }
+.toast.has-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 8px 4px 16px; font-size: 15px; visibility: hidden; }
+.toast.has-action.show { visibility: visible; pointer-events: auto; }
+.toast .text-btn { font-size: 15px; }
 
 /* ---------- Pastille « Aujourd'hui » ---------- */
 
@@ -870,6 +873,71 @@ label.row { cursor: pointer; }
 .abs-item:focus-visible { outline-offset: -3px; }
 #absHistory { display: grid; gap: 8px; }
 .switch:disabled { opacity: .4; cursor: not-allowed; }
+.abs-line { display: flex; align-items: center; padding-right: 6px; }
+.abs-line .abs-item { flex: 1; min-width: 0; padding-right: 8px; }
+.abs-add svg { width: 18px; height: 18px; }
+.abs-page { display: grid; gap: 16px; }
+.abs-page > .group { margin-top: 16px; }
+.abs-page > * { min-width: 0; }
+.abs-free { display: grid; gap: 12px; }
+.form-card .check-row { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 400; }
+.check-row input { flex: none; width: 22px; height: 22px; accent-color: var(--accent-fill); }
+
+.quotas { display: grid; gap: 16px; padding: 16px; }
+.quota { display: grid; gap: 6px; --q: var(--ok); }
+.quota.near { --q: var(--warn); }
+.quota.over { --q: var(--danger); }
+.quota + .quota { padding-top: 16px; border-top: 1px solid var(--border); }
+.quota-head, .quota-value, .quota-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+.quota-head strong { font-size: 15px; font-weight: 600; }
+.quota-level { font-size: 13px; font-weight: 600; color: var(--q); }
+.quota-value { flex-wrap: wrap; font-size: 14px; }
+.quota-value span { color: var(--muted); }
+.quota-value strong { font-weight: 600; }
+.quota-bar { display: block; height: 6px; border-radius: 3px; overflow: hidden; background: var(--track); }
+.quota-bar i { display: block; height: 100%; border-radius: 3px; background: var(--q); }
+.quota small, .quota-foot small { font-size: 13px; line-height: 1.4; color: var(--muted); }
+.quota-foot { align-items: center; }
+.quota-foot .text-btn { flex: none; margin-right: -8px; }
+
+/* ---------- Partage de plusieurs devoirs ---------- */
+
+.hw-pick { cursor: pointer; padding-right: 14px; }
+.hw-list > li + li > .hw-pick { border-top: 1px solid var(--border); }
+.hw-pick input { flex: none; width: 22px; height: 22px; margin: 4px 0 0; accent-color: var(--accent-fill); }
+.select-bar {
+  position: sticky; bottom: calc(var(--tabbar-h) + var(--safe-bottom)); z-index: 6;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px;
+  padding: 8px calc(16px + var(--safe-right)) 12px calc(16px + var(--safe-left));
+  background: var(--bg); border-top: 1px solid var(--border);
+}
+
+/* ---------- Onglet masqué, repris dans l'en-tête (mobile) ---------- */
+
+.mirror-tabs { display: flex; gap: 4px; }
+@media (max-width: 899.98px) {
+  #viewSchedule .topbar-row { flex-wrap: wrap; }
+  #viewSchedule .title-block { flex: 1 1 140px; }
+}
+.mirror-tab {
+  display: grid; justify-items: center; align-content: center; gap: 2px;
+  min-width: 56px; min-height: 44px; padding: 0 6px;
+  border: 0; border-radius: 12px; background: var(--fill); color: var(--text);
+  font-size: 11px; font-weight: 600; line-height: 14px;
+}
+
+/* ---------- Aide & FAQ ---------- */
+
+.faq + .faq { border-top: 1px solid var(--border); }
+.faq summary { cursor: pointer; list-style: none; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary:focus-visible { outline-offset: -3px; }
+.faq .row-icon { transition: transform .18s var(--ease); }
+.faq[open] .row-icon { transform: rotate(180deg); }
+.faq[open] .row-text { font-weight: 600; }
+.faq p { padding: 0 16px 16px; font-size: 14px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.faq p strong { font-weight: 600; color: var(--text); }
+.faq p code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 13px; color: var(--text); }
 
 @media (max-width: 899.98px) { .tab.off-mobile { display: none; } }
 
@@ -933,6 +1001,9 @@ label.row { cursor: pointer; }
   .set-head { padding: 12px 0 0; }
   .set-head:empty { display: block; padding: 0; }
   .filter { max-width: 360px; }
+  .abs-add { width: auto; justify-self: start; padding-inline: 20px; }
+  .select-bar { bottom: 0; padding: 12px max(var(--page-pad), calc((100% - 1100px) / 2)); }
+  .select-bar .btn-primary { width: auto; min-width: 180px; }
   .hw-view:has(.hw-section + .hw-section) { grid-template-columns: 1fr 1fr; align-items: start; gap: 28px; }
   .week-mode .day-view { padding: 0; gap: 0; }
   #viewSchedule:not(.week-mode) .day-view { max-width: calc(1100px + 2 * var(--page-pad)); }
@@ -1045,7 +1116,7 @@ label.row { cursor: pointer; }
 .icon-btn, .row-action, .text-btn, .btn-primary, .btn-secondary, .btn-danger, .tab, .chip, .campus-card, .hw-item, .hw-text, .result, .wk-head {
   transition: transform .18s ease-out, background-color .18s ease-out, color .18s ease-out, opacity .18s ease-out, box-shadow .18s ease-out, filter .18s ease-out;
 }
-.tab:active, .chip:active, .text-btn:active, .link-btn:active, .day-btn:active, .wk-head:active, .row-action:active, .abs-item:active, .result:active { transform: scale(.98); }
+.tab:active, .chip:active, .text-btn:active, .link-btn:active, .mirror-tab:active, .day-btn:active, .wk-head:active, .row-action:active, .abs-item:active, .result:active { transform: scale(.98); }
 .course:active, .wk-event:active { transform: scale(.98); }
 @media (hover: hover) {
   .icon-btn:not(:disabled):hover { background: var(--fill); color: var(--text); }

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import qrcode from "../src/vendor/qrcode.js";
-import { LINK_PREFIX, MAX_QR_CHARS, decodeHomework, encodeHomework, makeBackup, mergeBackup, readBackup } from "../src/transfer.js";
+import { manualRecord } from "../src/absences.js";
+import { LINK_PREFIX, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, makeBackup, mergeBackup, readBackup } from "../src/transfer.js";
 
 const items = [{ subject: "R3.15 Réseaux", text: "TP « Wireshark » 🦈\nligne 2", day: "2027-01-08" }, { subject: "Anglais", text: "Exo", day: null }];
 
@@ -16,7 +17,7 @@ test("partage : aller-retour par code et par lien", () => {
 test("partage : contenu invalide refusé", () => {
   const raw = (v) => Buffer.from(JSON.stringify(v)).toString("base64url");
   for (const bad of ["", "<script>", encodeHomework(items).slice(0, -9), raw({}), raw([1, []]), raw([2, [["a", "b"]]]), raw([1, [["a"]]]),
-    raw([1, [["a", "b", "2027-02-30"]]]), raw([1, [["a", "x".repeat(501)]]]), raw([1, [[{}, "b"]]]), raw([1, Array(31).fill(["a", "b"])]), "A".repeat(50_000)]) {
+    raw([1, [["a", "b", "2027-02-30"]]]), raw([1, [["a", "x".repeat(501)]]]), raw([1, [[{}, "b"]]]), raw([1, Array(MAX_SHARED + 1).fill(["a", "b"])]), "A".repeat(50_000)]) {
     assert.throws(() => decodeHomework(bad), Error, bad.slice(0, 40));
   }
 });
@@ -74,4 +75,27 @@ test("sauvegarde : contenu piégé neutralisé", () => {
   assert.deepEqual([b.calendars.length, b.calendars[0].color, b.homework.length, b.absences.length, b.ignored], [1, "#0A84FF", 1, 0, 6]);
   assert.ok(!("onclick" in b.homework[0]));
   assert.deepEqual(b.preferences, { mobileTabs: ["campus"] });
+});
+
+test("partage groupé : tout le lot tient dans un seul code", () => {
+  const lot = Array.from({ length: 40 }, (_, i) => ({ subject: `R3.${i} Matière é`, text: `Exercice ${i}`, day: i % 2 ? "2027-01-08" : null }));
+  assert.deepEqual(decodeHomework(encodeHomework(lot)), lot);
+  assert.ok(LINK_PREFIX.length + encodeHomework(lot).length > MAX_QR_CHARS); // trop dense : code texte
+  assert.ok(LINK_PREFIX.length + encodeHomework(lot.slice(0, 8)).length <= MAX_QR_CHARS);
+  assert.ok(encodeHomework(lot).length < MAX_CODE);
+});
+
+test("sauvegarde : le volume annuel est repris s'il est valide", () => {
+  const read = (yearHours) => readBackup(makeBackup({ settings: { calendars: [], yearHours }, homework: [], absences: [] })).preferences.yearHours;
+  assert.equal(read(800), 800);
+  assert.equal(read(null), null);
+  for (const bad of [0, 1.5, 9999, "800"]) assert.equal(read(bad), undefined);
+});
+
+test("sauvegarde : une absence manuelle fait l'aller-retour sans se doubler", () => {
+  const r = manualRecord({ id: "x", start: new Date("2026-10-10T08:00:00Z"), hours: 2, status: "unjustified" }, new Date(0));
+  const backup = readBackup(makeBackup({ settings: { calendars: [] }, homework: [], absences: [r] }));
+  assert.deepEqual(backup.absences, [r]);
+  const local = { settings: { calendars: [] }, homework: [], absences: [r] };
+  assert.equal(mergeBackup(local, backup, { newId: () => "n", homeworkKey: (h) => h.id }).absences.length, 1);
 });

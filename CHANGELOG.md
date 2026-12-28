@@ -3,7 +3,14 @@
 Toutes les évolutions notables de MZE Calendar sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié]
+## [Non publié] — 0.9.0-beta.2
+
+### Nouveau
+- Suppression d'un devoir ou d'une absence annulable pendant 5 secondes.
+- Devoirs : partage de plusieurs devoirs dans un seul QR code ou code texte (100 au plus), avec le nombre de doublons à la réception.
+- Absences : bouton « Ajouter une absence » (cours du jour à cocher, ou date et durée libres), et seuils 5 % / 10 % calculés sur le volume horaire annuel, ajustable à la main.
+- Mobile : l'onglet retiré de la barre du bas passe en haut à droite de l'emploi du temps.
+- Réglages : section « Aide & FAQ ». « Cours » s'appelle maintenant « Affichage ».
 
 ### Corrigé
 - Android : la sauvegarde `.json` et l'export `.ics` pouvaient faire 0 octet si Android fermait l'application pendant le choix du dossier. Le fichier est maintenant écrit directement dans Téléchargements, sans permission, et sa taille est vérifiée avant d'annoncer la réussite.
