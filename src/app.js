@@ -1,5 +1,5 @@
 // MZE Calendar — frontend (JS pur, aucune étape de build).
-import { invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
+import { install, invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
 import { setHtml } from "./dom.js";
 import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
 import { buildIcs } from "./ics-export.js";
@@ -55,7 +55,7 @@ const els = Object.fromEntries([
   "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
   "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
   "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
-  "onboardingDownload", "calDownload", "calFile", "icsFile", "installSheet", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic",
+  "onboardingDownload", "calDownload", "calFile", "icsFile", "installSheet", "installTitle", "installWhere", "installBanner", "installClose", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -2188,18 +2188,44 @@ els.copyDiagnostic.addEventListener("click", async () => {
 
 // ---------- Version web : installation ----------
 
-let installPrompt = null; // Chrome, Edge : installation proposée par le navigateur
-function showInstall(visible) {
-  for (const el of document.querySelectorAll("[data-install-group], .install-card")) el.hidden = !visible;
+const INSTALL_KEY = "mze-install-dismissed";
+let installDismissed = false;
+try { installDismissed = localStorage.getItem(INSTALL_KEY) === "1"; } catch {}
+
+/** Le bandeau disparaît après un refus ; la ligne « Installer » reste dans Réglages. */
+function renderInstall() {
+  const available = isWeb && !isStandalone && (isIos || !!install.prompt);
+  for (const el of document.querySelectorAll("[data-install-group]")) el.hidden = !available;
+  els.installBanner.hidden = !available || installDismissed;
+  document.documentElement.classList.toggle("has-install", !els.installBanner.hidden);
 }
-showInstall(isWeb && !isStandalone && isIos);
-window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installPrompt = e; showInstall(true); });
-window.addEventListener("appinstalled", () => showInstall(false));
+function dismissInstall() {
+  installDismissed = true;
+  try { localStorage.setItem(INSTALL_KEY, "1"); } catch {}
+  renderInstall();
+}
+if (isIos) {
+  const iPad = !/iPhone|iPod/.test(navigator.userAgent);
+  els.installTitle.textContent = iPad ? "Installer sur iPad" : "Installer sur iPhone";
+  els.installWhere.textContent = iPad ? "en haut à droite de Safari" : "dans la barre de Safari";
+  document.documentElement.classList.add("ios");
+  els.installSheet.classList.toggle("ipad", iPad);
+}
+install.onchange = renderInstall;
+renderInstall();
+els.installClose.addEventListener("click", dismissInstall);
+window.addEventListener("appinstalled", () => { install.prompt = null; dismissInstall(); toast("Application installée"); });
 for (const btn of document.querySelectorAll("[data-install]")) {
-  btn.addEventListener("click", () => {
-    if (!installPrompt) { els.installSheet.showModal(); return; }
-    installPrompt.prompt();
-    installPrompt = null;
+  btn.addEventListener("click", async () => {
+    if (isIos) { els.installSheet.showModal(); return; }
+    const prompt = install.prompt;
+    if (!prompt) return;
+    install.prompt = null; // le navigateur n'accepte qu'un affichage par événement
+    try {
+      await prompt.prompt();
+      await prompt.userChoice;
+    } catch {}
+    dismissInstall(); // accepté ou refusé : ne plus insister
   });
 }
 
@@ -2225,7 +2251,7 @@ els.resetBtn.addEventListener("click", async () => {
   if (!ok) return;
   try {
     await invoke("reset_data");
-    for (const k of ["mze-theme", RECENT_KEY, VIEW_KEY, MOTION_KEY]) { try { localStorage.removeItem(k); } catch {} }
+    for (const k of ["mze-theme", RECENT_KEY, VIEW_KEY, MOTION_KEY, INSTALL_KEY]) { try { localStorage.removeItem(k); } catch {} }
     location.reload();
   } catch (err) {
     toast(`Réinitialisation impossible : ${err}`);

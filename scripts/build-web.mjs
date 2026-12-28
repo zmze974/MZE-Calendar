@@ -36,7 +36,9 @@ writeFileSync(join(out, "config.js"), `export const SENTRY_DSN = ${JSON.stringif
 console.log(`Rapports d'erreur : ${dsn ? "activés" : "absents (pas de SENTRY_DSN)"}`);
 
 const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())
-  .map((f) => relative(out, join(f.parentPath, f.name)).split(sep).join("/")).filter((f) => f !== "sw.js").sort();
+  .map((f) => relative(out, join(f.parentPath, f.name)).split(sep).join("/"))
+  // Les aperçus ne servent qu'à la fenêtre d'installation : inutile de les garder hors ligne.
+  .filter((f) => f !== "sw.js" && !f.startsWith("assets/screenshots/")).sort();
 const hash = createHash("sha256");
 for (const f of files) hash.update(f).update(readFileSync(join(out, f)));
 const sw = join(out, "sw.js");

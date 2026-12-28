@@ -3,8 +3,16 @@
 
 export const isNative = Boolean(window.__TAURI__);
 export const isWeb = !isNative;
-export const isStandalone = isWeb && (matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+export const isStandalone = isWeb && (["standalone", "fullscreen", "minimal-ui"].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true);
 export const isIos = isWeb && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+
+// Chrome et Edge : fenêtre d'installation native. Écouté ici, avant le chargement des données,
+// car l'événement peut arriver avant que l'interface soit prête.
+export const install = { prompt: null, onchange: null };
+if (isWeb && !isStandalone) {
+  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); install.prompt = e; install.onchange?.(); });
+}
+
 const demo = isWeb && new URLSearchParams(location.search).has("demo");
 
 async function load() {

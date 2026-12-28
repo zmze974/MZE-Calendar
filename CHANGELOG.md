@@ -9,6 +9,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Absences : seuils calculés par semestre (Semestre 1, Semestre 2 ou période personnalisée), avec les heures restantes. Le volume annuel saisi dans la beta.2 n'est pas repris.
 - Ajout d'absence : bouton « Toute la journée » avec la durée réelle des cours ; la plage couverte par l'agenda est indiquée quand un jour est vide.
 - Agendas : scan du QR code d'ADE avec l'appareil photo ou depuis une image, entièrement sur l'appareil. Android : permission `CAMERA`, demandée seulement au moment du scan.
+- Version web : bandeau d'installation, étapes illustrées sur iPhone et iPad, aperçus dans la fenêtre d'installation de Chrome et Edge.
 - Tuto animé « Comment récupérer mon lien ou QR code ? » à l'accueil et dans la FAQ.
 
 ### Modifié

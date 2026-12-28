@@ -1212,6 +1212,52 @@ label.row { cursor: pointer; }
 
 /* ---------- Version web ---------- */
 
-.install-card { display: block; width: 100%; padding: 14px 16px; text-align: left; color: inherit; font: inherit; }
+.install-banner {
+  position: fixed; z-index: 7;
+  left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); bottom: calc(var(--install-bottom) + var(--safe-bottom));
+  display: flex; align-items: center; gap: 10px;
+  min-height: 64px; padding: 8px 4px 8px 12px;
+  border: 1px solid var(--border); border-radius: 16px;
+  background: var(--card-solid);
+}
+.install-banner[hidden] { display: none; }
+.install-banner img { flex: none; border-radius: 10px; }
+.install-banner p { flex: 1; min-width: 0; font-size: 15px; line-height: 1.25; }
+.install-banner strong { display: block; font-weight: 600; }
+.install-banner small { display: block; margin-top: 2px; font-size: 13px; color: var(--muted); }
+.install-banner .btn-primary { flex: none; width: auto; min-height: 44px; padding: 0 16px; margin: 0; font-size: 15px; }
+.install-banner .icon-btn { flex: none; background: none; }
+/* iPhone, iPad : l'application installée a ses propres données, donc à faire avant d'ajouter l'agenda. */
+.install-banner .hint-first { display: none; }
+.ios:has(#onboarding:not([hidden])) .hint-first { display: block; }
+.ios:has(#onboarding:not([hidden])) .hint-app { display: none; }
+:root { --install-bottom: 12px; }
+.has-install:has(#app:not([hidden])) { --install-bottom: calc(var(--tabbar-h) + 10px); }
+/* Le contenu et les messages restent au-dessus du bandeau. */
+.has-install .view { padding-bottom: calc(var(--tabbar-h) + 84px + var(--safe-bottom)); }
+.has-install .onboarding { padding-bottom: calc(100px + var(--safe-bottom)); }
+.has-install .toast { bottom: calc(var(--tabbar-h) + 88px + var(--safe-bottom)); }
+.has-install:has(#hwSelectBar:not([hidden])) .install-banner { display: none; }
+@media (max-width: 359px) { .install-banner img { display: none; } }
+@media (min-width: 600px) { .install-banner { width: 400px; margin: 0 auto; } }
+@media (min-width: 900px) {
+  .has-install:has(#app:not([hidden])) { --install-bottom: 20px; }
+  .install-banner { left: auto; right: calc(20px + var(--safe-right)); width: 400px; }
+  .has-install .view { padding-bottom: 0; }
+}
+
+.install-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.install-steps li { display: grid; grid-template-columns: 96px 1fr; gap: 14px; align-items: center; font-size: 15px; line-height: 1.45; }
+.install-art { display: block; width: 96px; height: 72px; stroke: none; }
+.i-win { fill: var(--card-solid); stroke: var(--border); stroke-width: 1; }
+.i-line { fill: var(--track); }
+.i-text { fill: var(--text); }
+.i-edge { stroke: var(--border); stroke-width: 1; }
+.i-mute { fill: none; stroke: var(--muted); stroke-width: 1.8; }
+.i-icon { fill: none; stroke: var(--accent-text); stroke-width: 1.8; }
+.ipad .i-share { transform: translate(31px, -40px); }
+.ipad .i-share .i-halo { fill: var(--card-solid); }
+.ipad .i-mute, .ipad .i-edge { display: none; }
+.i-halo, .i-pick { fill: none; stroke: var(--accent); stroke-width: 1.8; }
 .inline-icon { display: inline-block; width: 20px; height: 20px; vertical-align: -4px; color: var(--accent-text); }
 .install-tips { margin-top: 18px; }
