@@ -1,0 +1,6 @@
+# Musique sous droits d'auteur, voix et rendus : jamais dans le dépôt public.
+node_modules/
+out/
+audio/*.mp3
+audio/voices/
+audio/voices.json
