@@ -69,7 +69,8 @@ Meridian est conçu pour ne collecter **aucune donnée personnelle**.
 |---|---|
 | **Aucun serveur** | L'application fonctionne entièrement en local : pas de compte, pas de mesure d'audience, pas de publicité |
 | **Données locales uniquement** | Agendas, réglages, cours, devoirs et absences restent sur ton appareil |
-| **Une seule connexion** | Une requête HTTPS directe vers le serveur de ton établissement (celui de ton lien `.ics`). Comme pour toute connexion, ce serveur voit ton adresse IP et l'identifiant `Meridian/<version>` |
+| **Connexion à ton agenda** | Une requête HTTPS directe vers le serveur de ton établissement (celui de ton lien `.ics`). Comme pour toute connexion, ce serveur voit ton adresse IP et l'identifiant `Meridian/<version>` |
+| **Rapports d'erreur** | Anonymes (Sentry), sans lien, cours, devoir ni absence. À couper dans Réglages |
 | **Effacement** | **Réglages → Réinitialiser mes données**. Les fichiers de sauvegarde que tu as gardés sont à supprimer à part |
 
 Détails : [politique de confidentialité](https://zmze974.github.io/Meridian/privacy.html). Les fichiers d'installation sont distribués via GitHub Releases, soumis à la [politique de confidentialité de GitHub](https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement).
