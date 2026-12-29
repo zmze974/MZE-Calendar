@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 
 const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
 
@@ -40,9 +40,35 @@ test("nom : l'ancien ne s'affiche plus nulle part", () => {
   for (const f of ["src/index.html", "src/app.js", "src/transfer.js", "src/diagnostics.js", "src/ics-export.js", "web/privacy.html", "web/manifest.webmanifest", "scripts/build-web.mjs", "src-tauri/tauri.conf.json"]) {
     assert.doesNotMatch(read(f), /MZE Calendar/, f);
   }
+  assert.doesNotMatch(read("src/index.html"), /mze-calendar/);
   const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
   assert.equal(conf.productName, "Meridian");
   assert.equal(conf.identifier, "io.github.zmze974.meridian");
   // Code de mise à jour du .msi de MZE Calendar : le changer installerait Meridian en double.
   assert.equal(conf.bundle.windows.wix.upgradeCode, "7293f654-ab9e-5806-875b-ee69d0ec21d7");
+});
+
+test("publication : actions figées, .msi seul, clé Android isolée, rien de public avant la fin", () => {
+  const dir = new URL("../.github/workflows/", import.meta.url);
+  const flows = Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(new URL(f, dir), "utf8")]));
+  for (const [f, text] of Object.entries(flows)) {
+    for (const [, ref] of text.matchAll(/uses: (\S+)/g)) assert.match(ref, /^\.\/|@[0-9a-f]{40}$/, `${f} : ${ref}`);
+    assert.doesNotMatch(text, /nsis|\.exe\b|secrets: inherit/i, f);
+  }
+  assert.deepEqual(JSON.parse(read("src-tauri/tauri.conf.json")).bundle.targets, ["msi"]);
+  const [build, sign] = flows["build-android.yml"].split(/^ {2}sign:$/m);
+  assert.doesNotMatch(build, /secrets\.ANDROID/);
+  assert.doesNotMatch(sign, /checkout|npm |cargo |tauri /);
+  const release = flows["release.yml"];
+  assert.ok(release.includes("needs: [check, windows, android]"));
+  assert.ok(release.indexOf("--draft\n") > 0 && release.indexOf("--draft\n") < release.indexOf("--draft=false"));
+  assert.doesNotMatch(read("README.md") + read("CHANGELOG.md"), /\.exe\b/);
+});
+
+test("démarrage : une lecture ratée n'est jamais remplacée par une liste vide", () => {
+  const app = read("src/app.js");
+  for (const name of ["settings", "homework", "absences"]) assert.equal(app.match(new RegExp(`invoke\\("load_${name}"\\)`, "g")).length, 1);
+  const store = app.slice(app.indexOf("async function readStore"), app.indexOf("const isDamaged"));
+  assert.ok(["settings", "homework", "absences"].every((n) => store.includes(`load_${n}`)) && store.includes("throw err"));
+  assert.ok(read("src-tauri/src/lib.rs").includes('const DAMAGED: &str = "Fichier abîmé"') && app.includes('startsWith("Fichier abîmé")'));
 });

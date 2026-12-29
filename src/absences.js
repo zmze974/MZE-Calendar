@@ -21,13 +21,28 @@ export function makeRecord(course, status, { s, e, reason = "" }, now = new Date
   };
 }
 
+/** Identifiant d'un cours : « agenda|uid|début avec décalage horaire[|créneau] ». */
+const COURSE_ID = /^(.*)\|(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(Z|[+-]\d\d:\d\d)(?:\|(\d+))?$/s;
+
+/**
+ * Le début est écrit dans le fuseau de l'appareil : après un voyage, le même cours a un autre
+ * identifiant. On compare donc l'instant, ou l'heure écrite pour un agenda sans fuseau.
+ */
+export function sameSession(a, b, { anyPart = false } = {}) {
+  if (a === b) return true;
+  const x = COURSE_ID.exec(a), y = x && COURSE_ID.exec(b);
+  return !!y && x[1] === y[1] && (anyPart || x[4] === y[4])
+    && (x[2] === y[2] || Date.parse(x[2] + x[3]) === Date.parse(y[2] + y[3]));
+}
+
 /**
  * Relevé d'un cours. Une séance marquée entière puis découpée par « Corriger les
  * horaires » garde un seul relevé, valable pour chacun de ses créneaux.
  */
 export function findRecord(records, course, startInstant) {
   return records.find((r) => r.id === course.key)
-    ?? (course.part ? records.find((r) => r.id === course.session && new Date(r.end) > startInstant) : undefined);
+    ?? records.find((r) => sameSession(r.id, course.key))
+    ?? (course.part ? records.find((r) => sameSession(r.id, course.session) && new Date(r.end) > startInstant) : undefined);
 }
 
 /** Ajoute ou modifie le relevé d'un cours, sans jamais compter deux fois les mêmes heures. */
@@ -36,7 +51,8 @@ export function setRecord(records, course, status, { s, e, reason }, now) {
   const record = makeRecord(course, status, { s, e, reason }, now);
   if (old && course.corrected) Object.assign(record, { id: old.id, start: old.start, end: old.end });
   // Séance entière : elle remplace les relevés créneau par créneau.
-  const replaced = (r) => r.id === record.id || (!course.corrected && r.id.startsWith(`${course.session}|`));
+  const replaced = (r) => r === old || r.id === record.id
+    || (!course.corrected && (r.id.startsWith(`${course.session}|`) || sameSession(r.id, course.session, { anyPart: true })));
   return [...records.filter((r) => !replaced(r)), record];
 }
 

@@ -19,6 +19,12 @@ function applyCss(el) {
   el.removeAttribute("data-css");
 }
 
+/** Sélecteur du même élément après un nouveau dessin, d'après son `id` ou ses `data-…`. */
+function selectorOf(el) {
+  const keys = [...el.attributes].filter((a) => a.name === "id" || a.name.startsWith("data-"));
+  return keys.length ? el.localName + keys.map((a) => `[${a.name}="${CSS.escape(a.value)}"]`).join("") : "";
+}
+
 export function setHtml(target, html) {
   const template = document.createElement("template");
   template.innerHTML = html;
@@ -27,5 +33,8 @@ export function setHtml(target, html) {
     for (const { name } of [...el.attributes]) if (!allowed(name.toLowerCase())) el.removeAttribute(name);
     if (el.hasAttribute("data-css")) applyCss(el);
   }
+  // Redessiner ne doit pas faire perdre sa place à quelqu'un qui navigue au clavier.
+  const focused = target.contains(document.activeElement) ? selectorOf(document.activeElement) : "";
   target.replaceChildren(template.content);
+  if (focused) target.querySelector(focused)?.focus({ preventScroll: true });
 }

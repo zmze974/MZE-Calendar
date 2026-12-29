@@ -2,6 +2,7 @@
 // Tout ce qui est importé est reconstruit champ par champ : rien d'inconnu ne passe.
 // Sans accès au DOM (testé avec `npm test`).
 
+import { sameSession } from "./absences.js";
 import { parseDay } from "./quick-add.js";
 
 export const LINK_PREFIX = "meridian://homework?d=";
@@ -85,7 +86,9 @@ export function makeBackup({ settings, homework, absences }, now = new Date()) {
   return JSON.stringify({ app: BACKUP_APPS[0], type: "backup", version: 1, exportedAt: now.toISOString(), settings, homework, absences }, null, 2);
 }
 
-const sameUrl = (u) => u.trim().replace(/^webcal:/i, "https:");
+const plainUrl = (u) => u.trim().replace(/^webcal:/i, "https:");
+/** Deux fichiers importés peuvent porter le même nom (« ADECal.ics ») sans être le même agenda. */
+const sameCalendar = (a, b) => plainUrl(a.url) === plainUrl(b.url) && (!isFileUrl(a.url) || a.id === b.id);
 
 function readCalendar(c, files) {
   if (!isObject(c)) return null;
@@ -181,7 +184,7 @@ export function mergeBackup(local, backup, { newId, homeworkKey, preferences = f
   const ids = new Map(); // identifiant dans la sauvegarde → identifiant ici
   let addedCalendars = 0;
   for (const cal of backup.calendars) {
-    const same = calendars.find((c) => sameUrl(c.url) === sameUrl(cal.url));
+    const same = calendars.find((c) => sameCalendar(c, cal));
     if (same) { ids.set(cal.id, same.id); continue; }
     // « main » existe dans chaque installation : même identifiant ne veut pas dire même agenda.
     const id = calendars.some((c) => c.id === cal.id) ? newId() : cal.id;
@@ -197,8 +200,8 @@ export function mergeBackup(local, backup, { newId, homeworkKey, preferences = f
 
   const incomingAbsences = backup.absences.map((r) => ({ ...r, calendarId: move(r.calendarId),
     id: r.id.startsWith(`${r.calendarId}|`) ? `${move(r.calendarId)}${r.id.slice(r.calendarId.length)}` : r.id }));
-  // Même séance relevée entière d'un côté et par créneau de l'autre : on garde celle d'ici.
-  const overlaps = (r, map) => [...map.values()].some((x) => (x.id.startsWith(`${r.id}|`) || r.id.startsWith(`${x.id}|`))
+  // Même séance, relevée dans un autre fuseau, ou entière d'un côté et par créneau de l'autre : on garde celle d'ici.
+  const overlaps = (r, map) => [...map.values()].some((x) => (x.id.startsWith(`${r.id}|`) || r.id.startsWith(`${x.id}|`) || sameSession(x.id, r.id, { anyPart: true }))
     && new Date(x.start) < new Date(r.end) && new Date(r.start) < new Date(x.end));
   const absences = mergeById(local.absences, incomingAbsences, overlaps);
 

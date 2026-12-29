@@ -3,6 +3,7 @@
 //! Commandes exposées au frontend :
 //! - `load_settings()` / `save_settings(settings)`
 //! - `load_cached_schedule()` / `sync_calendar(id, url)` (événement `sync-progress`)
+//! - `set_aside_damaged()` : repart sans un fichier illisible
 //! - `load_homework()` / `save_homework(items)`
 //! - `load_absences()` / `save_absences(items)`
 //! - `crash_reports_available()`, `take_crash()`, `send_report(event)` (voir `crash.rs`)
@@ -19,14 +20,15 @@ mod ics_parser;
 use std::{
     collections::BTreeMap,
     fs,
-    io::Write,
-    path::PathBuf,
+    io::{ErrorKind, Write},
+    path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
 
 use chrono::{DateTime, FixedOffset, Local, NaiveDate};
 use ics_parser::Course;
+use reqwest::redirect;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_dialog::DialogExt;
@@ -52,8 +54,14 @@ const MAIN_ID: &str = "main";
 const DEFAULT_COLOR: &str = "#0A84FF";
 /// Garde-fou : un semestre complet pèse quelques centaines de Ko.
 const MAX_ICS_BYTES: usize = 20 * 1024 * 1024;
-/// Les serveurs ADE peuvent être lents à générer plusieurs mois de cours.
+/// Silence maximal du serveur. Les serveurs ADE sont lents à générer plusieurs mois de cours.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
+/// Durée maximale d'un téléchargement qui avance, sur un réseau lent.
+const HTTP_TOTAL_TIMEOUT: Duration = Duration::from_secs(180);
+const MAX_REDIRECTS: usize = 10;
+/// Début du message d'un fichier illisible : l'interface propose alors de le mettre de côté.
+const DAMAGED: &str = "Fichier abîmé";
+const DAMAGED_EXTENSION: &str = "json.corrompu";
 const USER_AGENT: &str = concat!("Meridian/", env!("CARGO_PKG_VERSION"));
 
 /// Certificats intermédiaires GÉANT (HARICA) utilisés par la plupart des
@@ -293,27 +301,47 @@ fn data_file(app: &AppHandle, name: &str) -> Result<PathBuf, String> {
     Ok(dir.join(name))
 }
 
-fn read_json<T: DeserializeOwned>(app: &AppHandle, name: &str) -> Option<T> {
-    let path = data_file(app, name).ok()?;
-    let bytes = fs::read(&path).ok()?;
-    match serde_json::from_slice(&bytes) {
-        Ok(value) => Some(value),
-        Err(_) => {
-            // Fichier illisible : on le met de côté plutôt que de l'écraser.
-            let _ = fs::rename(&path, path.with_extension("json.corrompu"));
-            None
+/// `None` : le fichier n'existe pas encore. Toute autre difficulté est une erreur : la confondre
+/// avec « aucune donnée » ferait écraser les vraies données au prochain enregistrement.
+fn read_file<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("Lecture de {name} impossible : {e}")),
+    };
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| format!("{DAMAGED} : {name}"))
+}
+
+fn read_json<T: DeserializeOwned>(app: &AppHandle, name: &str) -> Result<Option<T>, String> {
+    read_file(&data_file(app, name)?)
+}
+
+/// Met de côté un fichier abîmé, sous un nouveau nom. Un fichier lisible n'est jamais touché.
+fn set_aside<T: DeserializeOwned>(path: &Path) -> Result<(), String> {
+    match read_file::<T>(path) {
+        Err(e) if e.starts_with(DAMAGED) => {
+            fs::rename(path, path.with_extension(DAMAGED_EXTENSION)).map_err(|e| format!("Déplacement impossible : {e}"))
         }
+        Err(e) => Err(e),
+        Ok(_) => Ok(()),
     }
 }
 
-/// Écriture atomique : fichier temporaire puis renommage, pour ne jamais
-/// laisser un cache à moitié écrit si l'app est tuée pendant l'écriture.
-fn write_json<T: Serialize>(app: &AppHandle, name: &str, value: &T) -> Result<(), String> {
-    let path = data_file(app, name)?;
+/// Écriture atomique : fichier temporaire, écrit pour de bon sur le disque, puis renommage.
+/// Une coupure laisse l'ancien fichier ou le nouveau, jamais un fichier à moitié écrit.
+fn write_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("json.tmp");
+    let mut file = fs::File::create(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&tmp, path)
+}
+
+fn write_json<T: Serialize>(app: &AppHandle, name: &str, value: &T) -> Result<(), String> {
     let bytes = serde_json::to_vec(value).map_err(|e| format!("Sérialisation impossible : {e}"))?;
-    fs::write(&tmp, bytes).map_err(|e| format!("Écriture impossible : {e}"))?;
-    fs::rename(&tmp, &path).map_err(|e| format!("Écriture impossible : {e}"))
+    write_file(&data_file(app, name)?, &bytes).map_err(|e| format!("Écriture impossible : {e}"))
 }
 
 // ---------------------------------------------------------------------------
@@ -362,9 +390,9 @@ fn network_error(e: reqwest::Error) -> String {
     } else if ["certificate", "unknownissuer", "tls", "handshake", "invalidcert"].iter().any(|k| low.contains(k)) {
         "Connexion sécurisée impossible : certificat du serveur non reconnu.".to_string()
     } else if low.contains("dns") || low.contains("resolve") || low.contains("no such host") {
-        "Serveur introuvable : vérifiez votre connexion internet ou l'adresse.".to_string()
+        "Serveur introuvable : vérifie ta connexion internet ou l'adresse.".to_string()
     } else if e.is_connect() {
-        "Serveur inaccessible : vérifiez votre connexion internet.".to_string()
+        "Serveur inaccessible : vérifie ta connexion internet.".to_string()
     } else if e.is_builder() {
         "Lien invalide.".to_string()
     } else {
@@ -374,7 +402,23 @@ fn network_error(e: reqwest::Error) -> String {
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
-    let mut builder = reqwest::Client::builder().timeout(HTTP_TIMEOUT).user_agent(USER_AGENT);
+    let mut builder = reqwest::Client::builder()
+        .connect_timeout(HTTP_TIMEOUT)
+        .read_timeout(HTTP_TIMEOUT)
+        .timeout(HTTP_TOTAL_TIMEOUT)
+        // Le lien d'agenda est privé : un autre serveur ne doit pas le recevoir par redirection.
+        .referer(false)
+        .redirect(redirect::Policy::custom(|attempt| {
+            let was_secure = attempt.previous().last().is_some_and(|u| u.scheme() == "https");
+            if was_secure && attempt.url().scheme() != "https" {
+                attempt.error("redirection non chiffrée refusée")
+            } else if attempt.previous().len() > MAX_REDIRECTS {
+                attempt.error("trop de redirections")
+            } else {
+                attempt.follow()
+            }
+        }))
+        .user_agent(USER_AGENT);
     for pem in EXTRA_CA_PEMS {
         let cert = reqwest::Certificate::from_pem(pem)
             .map_err(|e| format!("Certificat embarqué invalide : {e}"))?;
@@ -392,7 +436,7 @@ async fn download_ics(url: &str, on_progress: impl Fn(usize, Option<u64>)) -> Re
     if code != 200 {
         return Err(match code {
             401 | 403 => format!("Accès refusé ({code}) : le lien a peut-être expiré."),
-            404 => "Lien introuvable (404) : vérifiez l'URL ou régénérez-la.".into(),
+            404 => "Lien introuvable (404) : vérifie l'adresse ou régénère-la.".into(),
             500..=599 => format!("Serveur de l'établissement indisponible ({code})."),
             _ => format!("Réponse inattendue du serveur ({code})."),
         });
@@ -415,7 +459,10 @@ async fn download_ics(url: &str, on_progress: impl Fn(usize, Option<u64>)) -> Re
 }
 
 /// UTF-8 (norme iCalendar), sinon Latin-1 pour les vieux serveurs.
-fn decode_text(bytes: Vec<u8>) -> String {
+fn decode_text(mut bytes: Vec<u8>) -> String {
+    if bytes.starts_with(b"\xEF\xBB\xBF") {
+        bytes.drain(..3); // marque UTF-8 invisible, écrite par certains logiciels
+    }
     String::from_utf8(bytes).unwrap_or_else(|e| e.into_bytes().iter().map(|&b| b as char).collect())
 }
 
@@ -424,13 +471,31 @@ fn decode_text(bytes: Vec<u8>) -> String {
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-fn load_settings(app: AppHandle) -> Settings {
+fn load_settings(app: AppHandle) -> Result<Settings, String> {
     let _guard = lock_store();
-    read_json::<Settings>(&app, SETTINGS_FILE).unwrap_or_default().migrate()
+    #[cfg(desktop)]
+    if let Ok(dir) = app.path().app_data_dir() {
+        adopt_old_data(&dir.with_file_name(OLD_IDENTIFIER), &dir)
+            .map_err(|e| format!("Reprise des données de MZE Calendar impossible, ferme-le puis réessaie : {e}"))?;
+    }
+    Ok(read_json::<Settings>(&app, SETTINGS_FILE)?.unwrap_or_default().migrate())
 }
 
-fn read_cache(app: &AppHandle) -> ScheduleCache {
-    read_json::<StoredCache>(app, CACHE_FILE).map(Into::into).unwrap_or_default()
+/// Un cache abîmé repart de zéro : la prochaine synchronisation le refait.
+fn read_cache(app: &AppHandle) -> Result<ScheduleCache, String> {
+    match read_json::<StoredCache>(app, CACHE_FILE) {
+        Err(e) if e.starts_with(DAMAGED) => Ok(ScheduleCache::default()),
+        other => Ok(other?.map(Into::into).unwrap_or_default()),
+    }
+}
+
+/// Après accord de l'utilisateur : repart sans les fichiers abîmés, gardés sous un autre nom.
+#[tauri::command]
+fn set_aside_damaged(app: AppHandle) -> Result<(), String> {
+    let _guard = lock_store();
+    set_aside::<Settings>(&data_file(&app, SETTINGS_FILE)?)?;
+    set_aside::<Vec<Homework>>(&data_file(&app, HOMEWORK_FILE)?)?;
+    set_aside::<Vec<Absence>>(&data_file(&app, ABSENCES_FILE)?)
 }
 
 #[tauri::command]
@@ -439,7 +504,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Settings, String>
     let _guard = lock_store();
     write_json(&app, SETTINGS_FILE, &settings)?;
     // Agenda supprimé : son cache est effacé aussi.
-    let mut cache = read_cache(&app);
+    let mut cache = read_cache(&app)?;
     let before = cache.calendars.len();
     cache.calendars.retain(|id, _| settings.calendars.iter().any(|c| c.id == *id));
     if cache.calendars.len() != before {
@@ -449,7 +514,7 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<Settings, String>
 }
 
 #[tauri::command]
-fn load_cached_schedule(app: AppHandle) -> ScheduleCache {
+fn load_cached_schedule(app: AppHandle) -> Result<ScheduleCache, String> {
     let _guard = lock_store();
     read_cache(&app)
 }
@@ -473,16 +538,16 @@ async fn sync_calendar(app: AppHandle, id: String, url: String) -> Result<Calend
     progress("save", 0, None);
     let entry = CalendarCache { fetched_at: Local::now().fixed_offset(), source_url: url, courses };
     let _guard = lock_store();
-    let mut cache = read_cache(&app);
+    let mut cache = read_cache(&app)?;
     cache.calendars.insert(id.clone(), entry.clone());
     write_json(&app, CACHE_FILE, &cache)?;
     Ok(entry)
 }
 
 #[tauri::command]
-fn load_homework(app: AppHandle) -> Vec<Homework> {
+fn load_homework(app: AppHandle) -> Result<Vec<Homework>, String> {
     let _guard = lock_store();
-    read_json(&app, HOMEWORK_FILE).unwrap_or_default()
+    Ok(read_json(&app, HOMEWORK_FILE)?.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -492,9 +557,9 @@ fn save_homework(app: AppHandle, items: Vec<Homework>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn load_absences(app: AppHandle) -> Vec<Absence> {
+fn load_absences(app: AppHandle) -> Result<Vec<Absence>, String> {
     let _guard = lock_store();
-    read_json(&app, ABSENCES_FILE).unwrap_or_default()
+    Ok(read_json(&app, ABSENCES_FILE)?.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -546,20 +611,41 @@ fn replace_backup(dir: &std::path::Path, content: &str, first: bool) -> Result<(
     fs::rename(&tmp, &path).map_err(failed)
 }
 
-/// L'application s'appelait « MZE Calendar » : au premier lancement, reprend ses données.
-/// Déplacées et non copiées, pour que « Réinitialiser mes données » efface vraiment tout.
+/// L'application s'appelait « MZE Calendar » : reprend ses données. Tout est copié avant que
+/// l'original soit supprimé : si un fichier est bloqué, rien n'est perdu et l'essai suivant reprend.
 #[cfg(desktop)]
-fn adopt_old_data(old: &std::path::Path, new: &std::path::Path) {
-    let _guard = lock_store();
-    if new.join(SETTINGS_FILE).exists() || !old.join(SETTINGS_FILE).exists() || fs::create_dir_all(new).is_err() {
-        return;
+fn adopt_old_data(old: &Path, new: &Path) -> std::io::Result<()> {
+    if !old.join(SETTINGS_FILE).try_exists()? {
+        return Ok(());
     }
-    // Les réglages en dernier : après une coupure, la reprise recommence.
-    for name in [CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE, SETTINGS_FILE] {
-        if old.join(name).exists() && fs::rename(old.join(name), new.join(name)).is_err() {
-            return;
+    fs::create_dir_all(new)?;
+    // Meridian déjà réglé : la v1.0.0 a pu laisser derrière elle les devoirs ou les absences.
+    let names: &[&str] = if new.join(SETTINGS_FILE).try_exists()? {
+        &[HOMEWORK_FILE, ABSENCES_FILE]
+    } else {
+        &[CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE, SETTINGS_FILE] // les réglages en dernier
+    };
+    let mut adopted = Vec::new();
+    for name in names {
+        let source = old.join(name);
+        let bytes = match fs::read(&source) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e),
+        };
+        let target = new.join(name);
+        if !target.try_exists()? {
+            write_file(&target, &bytes)?;
+        } else if fs::read(&target)? != bytes {
+            continue; // données propres à Meridian : on ne touche à aucune des deux
         }
+        adopted.push(source);
     }
+    // Supprimés pour que « Réinitialiser mes données » efface vraiment tout.
+    for source in adopted {
+        let _ = fs::remove_file(source);
+    }
+    Ok(())
 }
 
 /// Troisième appui sur Retour : met l'application en arrière-plan, comme Android le fait lui-même.
@@ -634,7 +720,7 @@ fn reset_data(app: AppHandle) -> Result<(), String> {
     let _guard = lock_store();
     for name in [SETTINGS_FILE, CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE, CRASH_FILE] {
         let path = data_file(&app, name)?;
-        for file in [path.with_extension("json.corrompu"), path.with_extension("json.tmp"), path] {
+        for file in [path.with_extension(DAMAGED_EXTENSION), path.with_extension("json.tmp"), path] {
             match fs::remove_file(&file) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                     return Err(format!("suppression impossible ({e})"))
@@ -665,15 +751,12 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             crash::watch_panics(app.handle());
-            #[cfg(desktop)]
-            if let Ok(dir) = app.path().app_data_dir() {
-                adopt_old_data(&dir.with_file_name(OLD_IDENTIFIER), &dir);
-            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
+            set_aside_damaged,
             load_cached_schedule,
             sync_calendar,
             load_homework,
@@ -755,20 +838,68 @@ mod tests {
         fs::remove_dir_all(&dir).unwrap();
     }
 
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("meridian-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Perte de données de la v1.0.0 : une lecture ratée passait pour une liste vide.
+    #[test]
+    fn a_failed_read_is_never_an_empty_list() {
+        let dir = temp_dir("read");
+        let path = dir.join(HOMEWORK_FILE);
+        assert_eq!(read_file::<Vec<Homework>>(&path), Ok(None));
+
+        fs::create_dir(&path).unwrap(); // fichier bloqué : la lecture échoue
+        assert!(!read_file::<Vec<Homework>>(&path).unwrap_err().starts_with(DAMAGED));
+        assert!(set_aside::<Vec<Homework>>(&path).is_err());
+        fs::remove_dir(&path).unwrap();
+
+        fs::write(&path, r#"[{"id":"1","subj"#).unwrap();
+        assert!(read_file::<Vec<Homework>>(&path).unwrap_err().starts_with(DAMAGED));
+        assert!(path.exists()); // laissé en place tant que l'utilisateur n'a rien décidé
+        set_aside::<Vec<Homework>>(&path).unwrap();
+        assert!(!path.exists() && path.with_extension(DAMAGED_EXTENSION).exists());
+
+        write_file(&path, b"[]").unwrap();
+        set_aside::<Vec<Homework>>(&path).unwrap();
+        assert_eq!(read_file::<Vec<Homework>>(&path), Ok(Some(vec![])));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn adopts_data_from_the_old_name_once() {
-        let root = std::env::temp_dir().join(format!("meridian-adopt-{}", std::process::id()));
+        let root = temp_dir("adopt");
         let (old, new) = (root.join(OLD_IDENTIFIER), root.join("io.github.zmze974.meridian"));
         fs::create_dir_all(&old).unwrap();
         fs::write(old.join(SETTINGS_FILE), "reglages").unwrap();
+        fs::write(old.join(HOMEWORK_FILE), "devoirs").unwrap();
+        fs::create_dir(old.join(ABSENCES_FILE)).unwrap(); // fichier bloqué au premier lancement
+        assert!(adopt_old_data(&old, &new).is_err());
+        assert!(!new.join(SETTINGS_FILE).exists());
+        assert!(old.join(SETTINGS_FILE).exists() && old.join(HOMEWORK_FILE).exists());
+
+        fs::remove_dir(old.join(ABSENCES_FILE)).unwrap(); // débloqué : tout est repris
         fs::write(old.join(ABSENCES_FILE), "absences").unwrap();
-        adopt_old_data(&old, &new);
-        assert_eq!(fs::read_to_string(new.join(SETTINGS_FILE)).unwrap(), "reglages");
-        assert_eq!(fs::read_to_string(new.join(ABSENCES_FILE)).unwrap(), "absences");
+        adopt_old_data(&old, &new).unwrap();
+        for (name, content) in [(SETTINGS_FILE, "reglages"), (HOMEWORK_FILE, "devoirs"), (ABSENCES_FILE, "absences")] {
+            assert_eq!(fs::read_to_string(new.join(name)).unwrap(), content);
+        }
         assert_eq!(fs::read_dir(&old).unwrap().count(), 0);
+
         fs::write(old.join(SETTINGS_FILE), "autre").unwrap(); // Meridian a déjà ses données : on n'y touche pas
-        adopt_old_data(&old, &new);
+        fs::write(old.join(HOMEWORK_FILE), "autre").unwrap();
+        adopt_old_data(&old, &new).unwrap();
         assert_eq!(fs::read_to_string(new.join(SETTINGS_FILE)).unwrap(), "reglages");
+        assert_eq!(fs::read_to_string(new.join(HOMEWORK_FILE)).unwrap(), "devoirs");
+        assert_eq!(fs::read_dir(&old).unwrap().count(), 2);
+
+        fs::remove_file(new.join(ABSENCES_FILE)).unwrap(); // reprise incomplète de la v1.0.0
+        fs::write(old.join(ABSENCES_FILE), "absences").unwrap();
+        adopt_old_data(&old, &new).unwrap();
+        assert_eq!(fs::read_to_string(new.join(ABSENCES_FILE)).unwrap(), "absences");
         fs::remove_dir_all(&root).unwrap();
     }
 
@@ -810,6 +941,30 @@ mod tests {
     fn decodes_latin1() {
         assert_eq!(decode_text(b"R\xe9seaux".to_vec()), "Réseaux");
         assert_eq!(decode_text("Réseaux".as_bytes().to_vec()), "Réseaux");
+        assert_eq!(decode_text("\u{feff}BEGIN:VCALENDAR".as_bytes().to_vec()), "BEGIN:VCALENDAR");
+    }
+
+    /// Le lien d'agenda est privé : le serveur vers lequel on est redirigé ne doit pas le recevoir.
+    #[tokio::test]
+    async fn redirects_without_leaking_the_link() {
+        use std::io::Read;
+        let (first, second) = (std::net::TcpListener::bind("127.0.0.1:0").unwrap(), std::net::TcpListener::bind("127.0.0.1:0").unwrap());
+        let link = format!("http://{}/secret", first.local_addr().unwrap());
+        let target = format!("http://{}/autre", second.local_addr().unwrap());
+        let seen = std::thread::spawn(move || {
+            let mut request = [0; 2048];
+            let (mut c, _) = first.accept().unwrap();
+            let _ = c.read(&mut request);
+            write!(c, "HTTP/1.1 302 Found\r\nLocation: {target}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+            let (mut c, _) = second.accept().unwrap();
+            let n = c.read(&mut request).unwrap();
+            let body = "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
+            write!(c, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            String::from_utf8_lossy(&request[..n]).to_lowercase()
+        });
+        download_ics(&link, |_, _| {}).await.unwrap();
+        let request = seen.join().unwrap();
+        assert!(request.starts_with("get /autre") && !request.contains("referer") && !request.contains("secret"), "{request}");
     }
 
     /// Un serveur local suffit : téléchargement, progression et absence du lien dans les erreurs.

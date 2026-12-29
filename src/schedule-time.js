@@ -30,6 +30,10 @@ export function toInstant(d) {
     d.getSeconds(), d.getMilliseconds()) - REUNION_MS);
 }
 
+const dayId = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+/** Jour à afficher quand « aujourd'hui » passe de `last` à `today` : suit la date, sauf si un autre jour est ouvert. */
+export const followDay = (selected, last, today) => (dayId(selected) === dayId(last) ? today : selected);
+
 /** Les heures écrites dans la description sont celles de l'établissement, pas de l'appareil. */
 function writtenInReunion(cal) {
   if (zone === "reunion") return true;

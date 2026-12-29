@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Meridian",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "identifier": "io.github.zmze974.meridian",
   "build": {
     "frontendDist": "../src"
@@ -30,7 +30,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi"],
+    "targets": ["msi"],
     "category": "Education",
     "publisher": "zmze974",
     "shortDescription": "Emploi du temps universitaire rapide et privé",

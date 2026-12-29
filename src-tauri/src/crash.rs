@@ -56,7 +56,7 @@ pub fn crash_reports_available() -> bool {
 #[tauri::command]
 pub async fn send_report(app: AppHandle, event: Value) -> Result<(), String> {
     let Some(url) = target() else { return Ok(()) };
-    if !load_settings(app).crash_reports {
+    if !load_settings(app).is_ok_and(|s| s.crash_reports) {
         return Ok(());
     }
     let body = check(&event)?;
@@ -81,7 +81,7 @@ pub fn watch_panics(app: &AppHandle) {
 #[tauri::command]
 pub fn take_crash(app: AppHandle) -> Option<String> {
     let _guard = lock_store();
-    let location: Option<String> = read_json::<Option<String>>(&app, CRASH_FILE).flatten();
+    let location: Option<String> = read_json::<Option<String>>(&app, CRASH_FILE).ok().flatten().flatten();
     if location.is_some() {
         let _ = write_json(&app, CRASH_FILE, &Option::<String>::None);
     }

@@ -23,6 +23,17 @@
   </div>
 
   <!-- ============ Onboarding ============ -->
+  <main id="recovery" class="onboarding" hidden="">
+    <div class="onboarding-inner">
+      <img class="logo" src="assets/logo.png" width="88" height="88" alt="" aria-hidden="true">
+      <h1>Données illisibles pour l'instant</h1>
+      <p id="recoveryText" class="lead" role="alert"></p>
+      <p id="recoveryDetail" class="error"></p>
+      <button id="recoveryRetry" class="btn-primary" type="button">Réessayer</button>
+      <button id="recoverySkip" class="btn-secondary" type="button" hidden="">Continuer sans ce fichier</button>
+    </div>
+  </main>
+
   <main id="onboarding" class="onboarding" hidden="">
     <div class="onboarding-inner">
       <img class="logo" src="assets/logo.png" width="88" height="88" alt="" aria-hidden="true">
@@ -317,7 +328,7 @@
           <div class="set-head"><h2 id="backupTitle">Données</h2><p>Pour changer d'appareil sans rien perdre. Le fichier contient tes liens d'agenda : ne le partage pas.</p></div>
           <div class="card list">
               <label class="row" id="autoBackupRow" hidden>
-                <span class="row-text"><span>Sauvegarde auto (.json)</span><small id="autoBackupInfo"></small><small>En cas de perte de l'appareil, il faut avoir copié ce fichier ailleurs.</small></span>
+                <span class="row-text"><span>Sauvegarde auto (.json)</span><small id="autoBackupInfo"></small><small>En cas de perte de l'appareil, il faut avoir copié ce fichier ailleurs. Il contient tes liens d'agenda et tes motifs d'absence.</small></span>
                 <input id="optAutoBackup" class="switch" type="checkbox" role="switch">
               </label>
               <button class="row row-action" type="button" id="backupExport">
@@ -364,8 +375,8 @@
             <details class="faq"><summary class="row"><span class="row-text">J'ai supprimé un devoir ou une absence par erreur, comment le récupérer ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Touche <strong>Annuler</strong> dans le bandeau en bas de l'écran, dans les 5 secondes. Ensuite, seule une sauvegarde <code>.json</code> faite avant la suppression permet de le retrouver.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Mon emploi du temps ne se met plus à jour, pourquoi ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Regarde l'état dans <strong>Réglages → Agendas</strong>. « Hors ligne » : le serveur ne répond pas, l'app réessaiera. « Erreur » : ton lien a peut-être expiré, génère-en un nouveau et remplace l'ancien avec le crayon. Sur la version web, un agenda importé depuis un fichier doit être réimporté.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">L'application fonctionne-t-elle sans connexion internet ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Oui, à 100 %. Une fois ton emploi du temps chargé, tout reste accessible hors ligne (cours, devoirs, absences). La connexion ne sert qu'à actualiser ton agenda <code>.ics</code>.</p></details>
-            <details class="faq"><summary class="row"><span class="row-text">Comment transférer mes données sur un nouveau téléphone ou PC ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Va dans <strong>Réglages → Exporter mes données (.json)</strong> pour enregistrer une sauvegarde dans tes Téléchargements, puis importe ce fichier sur ton nouvel appareil. <em>(Ne partage pas ce fichier : il contient ton lien d'agenda.)</em> Dans les applications Windows et Android, une copie <strong>mze-calendar-auto-backup.json</strong> est aussi tenue à jour toute seule, dans Téléchargements ou Documents.</p></details>
-            <details class="faq"><summary class="row"><span class="row-text">Est-ce que mes données personnelles sont collectées ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Non. Zéro compte, zéro pub, zéro serveur : tout reste stocké uniquement sur ton appareil. Les rapports de crash techniques (si activés) sont strictement anonymes et ne contiennent jamais ton agenda, tes devoirs ni tes absences.</p></details>
+            <details class="faq"><summary class="row"><span class="row-text">Comment transférer mes données sur un nouveau téléphone ou PC ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Va dans <strong>Réglages → Exporter mes données (.json)</strong> pour enregistrer une sauvegarde dans tes Téléchargements, puis importe ce fichier sur ton nouvel appareil. <em>(Ne partage pas ce fichier : il contient ton lien d'agenda.)</em> Dans les applications Windows et Android, une copie <strong>meridian-auto-backup.json</strong> est aussi tenue à jour toute seule, dans Téléchargements ou Documents.</p></details>
+            <details class="faq"><summary class="row"><span class="row-text">Est-ce que mes données personnelles sont collectées ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Non. Zéro compte, zéro pub : tes agendas, devoirs et absences restent uniquement sur ton appareil. Les rapports de crash techniques (si activés) sont strictement anonymes, passent par le service Sentry, et ne contiennent jamais ton agenda, tes devoirs ni tes absences.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Pourquoi l'application demande-t-elle l'appareil photo ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Uniquement pour lire le QR code de ton agenda, quand tu touches <strong>Scanner un QR code</strong>. La lecture se fait sur ton appareil : aucune photo n'est enregistrée ni envoyée. Si tu refuses, tout le reste fonctionne : colle le lien ou importe une image du QR code.</p></details>
             <details class="faq"><summary class="row"><span class="row-text">Je suis sur iPhone / iPad, comment installer l'application ?</span><svg class="row-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></summary><p>Ouvre la version web dans <strong>Safari</strong>, appuie sur le bouton <strong>Partager</strong> (carré avec flèche vers le haut), puis choisis <strong>« Sur l'écran d'accueil »</strong>. Elle fonctionnera ensuite comme une vraie application, même hors ligne.</p></details>
           </div>
@@ -393,7 +404,7 @@
             <button id="resetBtn" class="row row-action row-danger" type="button"><span class="row-text"><span>Réinitialiser mes données</span><small>Efface tout sur cet appareil</small></span></button>
           </div>
         </section>
-        <p class="footer muted">Meridian v1.0.0 · Open source (MIT)</p>
+        <p class="footer muted">Meridian v1.0.1 · Open source (MIT)</p>
       </div>
     </main>
   </div>
@@ -515,7 +526,7 @@
       <h1 id="receiveTitle">Recevoir des devoirs</h1>
       <form method="dialog"><button class="text-btn" value="close">Annuler</button></form>
     </header>
-    <p class="help-intro">Scanne le QR code avec l'appareil photo de ton téléphone, ou colle le code reçu ici.</p>
+    <p class="help-intro">Colle ici le code texte reçu. <span id="receiveScan" hidden>Tu peux aussi scanner le QR code avec l'appareil photo de ton téléphone.</span></p>
     <form id="receiveForm" class="card form-card" novalidate>
       <label for="receiveCode">Code ou lien</label>
       <textarea id="receiveCode" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="receiveError"></textarea>

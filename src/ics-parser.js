@@ -111,10 +111,11 @@ const TIME = String.raw`(\d{1,2})\s*(?:h(?:eures?)?|h([0-5]\d)|:([0-5]\d))`;
 const RANGE = new RegExp(String.raw`\b${TIME}\s*(?:à|a|jusqu['’]à|-|–|—|→|/)\s*${TIME}\b`, "gi");
 const DATE = /\b(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\b/g;
 const GROUP = /\b(?:td|tp|gr?|groupe)\s*\d+\w*/gi;
-const NOT_KEPT = ["au lieu d", "initialement", "et non", "annul", "sauf", "pause"];
+const NOT_KEPT = ["au lieu d", "initialement", "et non", "annul", "sauf", "pause", "avant", "ouvert"];
 
 /** Plages en minutes depuis minuit. Au moindre doute, liste vide. */
 export function timeSlots(desc, start) {
+  if (/d[ée]plac|report/i.test(desc)) return []; // rien ne dit laquelle des plages est la bonne
   const reunion = new Date(start.getTime() + 4 * HOUR);
   const days = [[start.getDate(), start.getMonth() + 1], [reunion.getUTCDate(), reunion.getUTCMonth() + 1]];
   const slots = [], groups = new Set();

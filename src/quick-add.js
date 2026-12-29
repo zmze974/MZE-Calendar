@@ -7,6 +7,11 @@ const word = (s) => plain(s).replace(/’/g, "'").replace(/^[("'«]+|[)"'»,;:.!
 
 const DAYS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"];
 const MONTHS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
+const SHORT_MONTHS = { jan: 0, janv: 0, fev: 1, fevr: 1, avr: 3, juil: 6, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+const monthOf = (w) => (Object.hasOwn(SHORT_MONTHS, w ?? "") ? SHORT_MONTHS[w] : MONTHS.indexOf(w));
+/** « exo 3/4 », « pages 10/12 » : des numéros, pas des dates. */
+const NUMBERED = new Set(["ex", "exo", "exos", "exercice", "exercices", "page", "pages", "p", "pp", "question", "questions", "q",
+  "chapitre", "chapitres", "chap", "partie", "parties", "section", "sections", "n°", "no", "num", "numero", "numeros"]);
 /** Trop courants pour désigner une matière à eux seuls. */
 const COMMON = new Set(["cours", "devoir", "exercice", "exercices", "rendre", "finir", "faire", "reviser", "revision",
   "projet", "rapport", "chapitre", "pour", "avec", "dans", "introduction", "initiation", "les", "des", "une", "sur"]);
@@ -22,6 +27,9 @@ export function parseDay(value) {
   return isoDay(d) === value && +m[1] >= 2000 ? d : null;
 }
 
+/** Mots qui annoncent une date. */
+const LEADS = new Set(["le", "pour", "avant", "ce"]);
+
 /** Cherche une date à partir du mot `i` : { day, length } ou null. */
 function dateAt(words, i, today) {
   const plus = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
@@ -36,6 +44,11 @@ function dateAt(words, i, today) {
     // « vendredi 8 janvier » : la date précise l'emporte.
     const exact = i + 1 < words.length ? dateAt(words, i + 1, today) : null;
     if (exact && /^\d/.test(words[i + 1])) return { day: exact.day, length: exact.length + 1 };
+    // « vendredi 15 » : seulement si un vendredi 15 approche, et pas « vendredi 15 exercices ».
+    const number = /^(\d{1,2})(?:er)?$/.exec(words[i + 1] ?? "");
+    if (number && !NUMBERED.has(words[i + 2])) {
+      for (let k = 0; k <= 62; k++) if (plus(k).getDate() === +number[1] && plus(k).getDay() === dow) return { day: plus(k), length: 2 };
+    }
     return { day: plus((dow - today.getDay() + 6) % 7 + 1), length: words[i + 1] === "prochain" ? 2 : 1 };
   }
 
@@ -46,8 +59,8 @@ function dateAt(words, i, today) {
   let d, m, y, length;
   const slash = /^(\d{1,2})\/(\d{1,2})(?:\/(\d{2}|\d{4}))?$/.exec(w);
   if (slash) { [d, m, y, length] = [+slash[1], +slash[2], slash[3], 1]; }
-  else if (/^\d{1,2}(er)?$/.test(w) && MONTHS.includes(words[i + 1])) {
-    [d, m, y, length] = [parseInt(w, 10), MONTHS.indexOf(words[i + 1]) + 1, undefined, 2];
+  else if (/^\d{1,2}(er)?$/.test(w) && monthOf(words[i + 1]) >= 0) {
+    [d, m, y, length] = [parseInt(w, 10), monthOf(words[i + 1]) + 1, undefined, 2];
     if (/^20\d{2}$/.test(words[i + 2] ?? "")) { y = words[i + 2]; length = 3; }
   } else return null;
   const at = (year) => parseDay(`${year}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
@@ -94,12 +107,16 @@ export function parseQuick(input, { today, subjects = [] }) {
   const words = tokens.map(word);
   const used = new Set();
   let day = null;
-  for (let i = 0; i < words.length && !day; i++) {
+  // « 3/4 » seul est ambigu : une date écrite plus clairement ailleurs dans la phrase l'emporte.
+  const all = words.map((_, i) => i);
+  const unclear = (i) => /^\d{1,2}\/\d{1,2}$/.test(words[i]) && !LEADS.has(words[i - 1]);
+  for (const i of [...all.filter((i) => !unclear(i)), ...all.filter((i) => unclear(i) && !NUMBERED.has(words[i - 1]))]) {
+    if (day) break;
     const found = dateAt(words, i, today);
     if (!found) continue;
     day = isoDay(found.day);
     let from = i;
-    while (from > 0 && ["le", "pour", "avant", "ce"].includes(words[from - 1])) from--;
+    while (from > 0 && LEADS.has(words[from - 1])) from--;
     for (let k = from; k < i + found.length; k++) used.add(k);
   }
   const subject = findSubject(words, (i) => !used.has(i), subjects);

@@ -4,15 +4,15 @@ import { createBack, watchHistory } from "./back.js";
 import { install, invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
 import { setHtml } from "./dom.js";
 import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
-import { buildIcs } from "./ics-export.js";
+import { buildIcs, lastDay } from "./ics-export.js";
 import { MAX_MANUAL_HOURS, STATUS, currentSemester, semesters, bySubject, courseHours, durationMs, filterRecords, findRecord, isAbsence, isManual, manualRecord, parseHours, quotas, setRecord, totals } from "./absences.js";
 import { isoDay, parseDay, parseQuick } from "./quick-add.js";
 import { UNDO_MS, takeOut } from "./undo.js";
 import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, MAX_PERIOD_HOURS, validPeriodHours, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
 import qrcode from "./vendor/qrcode.js";
-import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
+import { buildCourses, followDay, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-const VERSION = "1.0.0"; // vérifié par tests/version.test.mjs
+const VERSION = "1.0.1"; // vérifié par tests/version.test.mjs
 const PRIVACY_URL = "https://zmze974.github.io/Meridian/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
@@ -45,7 +45,7 @@ function crossfade(fn) {
 }
 const $ = (id) => document.getElementById(id);
 const els = Object.fromEntries([
-  "splash", "onboarding", "onboardingForm", "onboardingUrl", "onboardingError", "onboardingSubmit", "helpBtn", "help",
+  "splash", "recovery", "recoveryText", "recoveryDetail", "recoveryRetry", "recoverySkip", "receiveScan", "onboarding", "onboardingForm", "onboardingUrl", "onboardingError", "onboardingSubmit", "helpBtn", "help",
   "app", "viewSchedule", "viewHomework", "viewAbsences", "viewCampus", "viewSettings", "campusName", "campusTitle", "campusView", "settingsTitle",
  "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn",
   "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
@@ -536,14 +536,7 @@ function weekGrid() {
     <span class="wk-corner"></span>${heads}${allDay}<div class="wk-hours" aria-hidden="true">${hours}</div>${cols}${empty}</div>`;
 }
 
-/** Redessine les cours sans faire perdre le focus clavier. */
 function renderDay() {
-  const key = els.dayView.contains(document.activeElement) ? document.activeElement.dataset.key : null;
-  drawDay();
-  if (key) els.dayView.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-}
-
-function drawDay() {
   const view = els.dayView;
   const loading = !hasCachedData() && state.syncing;
   view.setAttribute("aria-busy", String(loading));
@@ -698,6 +691,8 @@ function toast(msg, undo = null) {
   const text = document.createElement("span");
   text.textContent = msg;
   els.toast.replaceChildren(text);
+  // Une fenêtre ouverte recouvre toute la page : le bandeau s'affiche dedans.
+  (openDialogs.filter((d) => d.open).pop() ?? document.body).append(els.toast);
   const hide = () => els.toast.classList.remove("show");
   if (undo) {
     const btn = document.createElement("button");
@@ -863,17 +858,21 @@ els.courseSheet.addEventListener("close", () => { state.sheetCourse = null; });
 
 /** Mise à jour optimiste : affichage immédiat, enregistrement ensuite, retour arrière si échec. */
 function updateHomework(fn) {
-  const previous = state.homework;
-  state.homework = fn(previous);
-  dueMemo = new Map();
-  renderHomework();
-  renderDay();
-  invoke("save_homework", { items: state.homework }).then(autoBackup.schedule, (err) => {
-    state.homework = previous;
-    dueMemo = new Map();
-    renderHomework();
-    renderDay();
-    toast(`Devoir non enregistré : ${err}`);
+  saveList("homework", fn, "Devoir non enregistré", () => { dueMemo = new Map(); renderHomework(); renderDay(); });
+}
+
+let edits = 0; // change à chaque modification faite ici
+
+/** `base` : la version web y repère ce qu'un autre onglet a changé entre-temps. */
+function saveList(name, fn, failure, redraw) {
+  const base = state[name];
+  const items = state[name] = fn(base);
+  edits++;
+  redraw();
+  invoke(`save_${name}`, { items, base }).then(autoBackup.schedule, (err) => {
+    // Une modification plus récente contient déjà celle-ci : ne pas l'annuler avec elle.
+    if (state[name] === items) { state[name] = base; redraw(); }
+    toast(`${failure} : ${err}`);
   });
 }
 
@@ -1172,6 +1171,8 @@ function openReceive(code = "") {
   els.receiveSheet.showModal();
 }
 
+// Seule l'application Android ouvre les liens meridian:// d'un QR code.
+els.receiveScan.hidden = !(isNative && /Android/.test(navigator.userAgent));
 els.hwImportBtn.addEventListener("click", () => openReceive());
 els.receiveCode.addEventListener("input", renderReceived);
 els.receiveList.addEventListener("change", (e) => {
@@ -1263,12 +1264,13 @@ els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async 
   const merged = mergeBackup(state, backup, mergeOptions());
   const previous = { settings: state.settings, homework: state.homework, absences: state.absences };
   try {
-    await invoke("save_homework", { items: merged.homework });
-    await invoke("save_absences", { items: merged.absences });
-    state.settings = await invoke("save_settings", { settings: merged.settings });
+    edits++;
+    await invoke("save_homework", { items: merged.homework, base: previous.homework });
+    await invoke("save_absences", { items: merged.absences, base: previous.absences });
+    state.settings = await invoke("save_settings", { settings: merged.settings, base: previous.settings });
   } catch (err) {
     // Tout ou rien : on remet les fichiers d'avant.
-    await Promise.allSettled([invoke("save_homework", { items: previous.homework }), invoke("save_absences", { items: previous.absences })]);
+    await Promise.allSettled([invoke("save_homework", { items: previous.homework, base: merged.homework }), invoke("save_absences", { items: previous.absences, base: merged.absences })]);
     toast(`Import impossible : ${err}`);
     return;
   }
@@ -1282,7 +1284,7 @@ els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async 
   rebuild();
   if (state.settings.calendars.length) {
     showApp();
-    if (wasEmpty) { state.selected = startOfDay(nowWall()); startTimers(); }
+    if (wasEmpty) { state.selected = lastToday = startOfDay(nowWall()); startTimers(); }
     render();
     refresh();
   }
@@ -1296,15 +1298,7 @@ els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async 
 const absenceOf = (c) => findRecord(state.absences, c, toInstant(c.s));
 
 function updateAbsences(fn) {
-  const previous = state.absences;
-  state.absences = fn(previous);
-  const redraw = () => { renderDay(); renderAbsences(); renderCourseAbsence(); };
-  redraw();
-  invoke("save_absences", { items: state.absences }).then(autoBackup.schedule, (err) => {
-    state.absences = previous;
-    redraw();
-    toast(`Absence non enregistrée : ${err}`);
-  });
+  saveList("absences", fn, "Absence non enregistrée", () => { renderDay(); renderAbsences(); renderCourseAbsence(); });
 }
 
 /** Marquage dans la fiche : seulement pour un cours commencé, ou déjà marqué. */
@@ -1393,7 +1387,7 @@ function renderAbsences() {
       <span>${state.absences.length ? "Change le statut, la matière ou la période." : "Touche « Ajouter une absence », ou un cours commencé ou passé dans l'emploi du temps."}</span></div>`);
     return;
   }
-  const sum = list.filter(isAbsence).reduce((n, r) => n + durationMs(r), 0);
+  const sum = totals(list).total;
   setHtml(els.absHistory, `<p class="search-count">${`${list.length} cours`}${sum ? ` · ${fmtDuration(sum)} manquées` : ""}</p>
     <ul class="card list">${list.map((r) => {
       const s = wall(r.start), e = wall(r.end);
@@ -1412,7 +1406,7 @@ els.absHistory.addEventListener("click", (e) => {
   if (del) { removeAbsence(del); els.absTitle.focus({ preventScroll: true }); return; }
   const id = e.target.closest("[data-abs]")?.dataset.abs;
   const r = state.absences.find((x) => x.id === id);
-  if (r) openCourse(state.byKey.get(id) ?? courseFromRecord(r));
+  if (r) openCourse(state.byKey.get(id) ?? state.courses.find((c) => absenceOf(c) === r) ?? courseFromRecord(r));
 });
 
 // ---------- Seuils 5 % / 10 % ----------
@@ -1705,6 +1699,7 @@ const dialogWatcher = new MutationObserver((changes) => {
     const i = openDialogs.indexOf(target);
     if (target.open && i < 0) openDialogs.push(target);
     if (!target.open && i >= 0) openDialogs.splice(i, 1);
+    if (!target.open && target.contains(els.toast)) document.body.append(els.toast);
   }
 });
 for (const d of document.querySelectorAll("dialog")) dialogWatcher.observe(d, { attributes: true, attributeFilter: ["open"] });
@@ -1823,7 +1818,7 @@ function exportEvents(withCampus) {
     if (!due) { undated++; continue; }
     events.push({
       id: `devoir-${h.id}`, title: `Devoir ${h.subject} : ${h.text.split("\n")[0]}`, description: h.text, location: due.location,
-      start: due.allDay ? due.s : toInstant(due.s), end: due.allDay ? due.e : toInstant(due.e), allDay: due.allDay, updatedAt: new Date(h.updatedAt ?? h.createdAt),
+      start: due.allDay ? due.s : toInstant(due.s), end: !due.allDay ? toInstant(due.e) : due.session ? lastDay(due.s, due.e) : due.e, allDay: due.allDay, updatedAt: new Date(h.updatedAt ?? h.createdAt),
     });
   }
   if (withCampus) {
@@ -1940,7 +1935,8 @@ function announceSearch(n) {
 }
 
 let searchTimer = 0;
-els.searchInput.addEventListener("focus", enterSearch);
+// Pas à la simple arrivée du focus : avec Tab, on doit pouvoir passer aux jours et aux cours.
+els.searchInput.addEventListener("click", enterSearch);
 els.searchInput.addEventListener("input", () => {
   enterSearch();
   clearTimeout(searchTimer);
@@ -2006,21 +2002,25 @@ SYSTEM_REDUCED.addEventListener("change", () => applyMotion(state.settings.anima
 async function changeSettings(fn) {
   const previous = structuredClone(state.settings);
   fn(state.settings);
+  const edit = ++edits;
   applyTheme(state.settings.theme);
   applyMotion(state.settings.animations);
   rebuild();
   render();
   renderSettings();
   try {
-    state.settings = await invoke("save_settings", { settings: state.settings });
+    const saved = await invoke("save_settings", { settings: state.settings, base: previous });
+    if (edit === edits) state.settings = saved;
     autoBackup.schedule();
   } catch (err) {
-    state.settings = previous;
-    applyTheme(previous.theme);
-    applyMotion(previous.animations);
-    rebuild();
-    render();
-    renderSettings();
+    if (edit === edits) {
+      state.settings = previous;
+      applyTheme(previous.theme);
+      applyMotion(previous.animations);
+      rebuild();
+      render();
+      renderSettings();
+    }
     toast(`Réglage non enregistré : ${err}`);
   }
 }
@@ -2071,7 +2071,8 @@ for (const radio of document.querySelectorAll('input[name="timezone"]')) {
   radio.addEventListener("change", () => {
     const onToday = sameDay(state.selected, nowWall());
     changeSettings((s) => { s.timezone = radio.value; });
-    if (onToday) state.selected = startOfDay(nowWall());
+    lastToday = startOfDay(nowWall());
+    if (onToday) state.selected = lastToday;
     render();
     renderCampus();
   });
@@ -2145,7 +2146,8 @@ els.calForm.addEventListener("submit", async (e) => {
     const next = structuredClone(state.settings);
     next.calendars = editing ? next.calendars.map((c) => (c.id === draft.id ? draft : c)) : [...next.calendars, draft];
     try {
-      state.settings = await invoke("save_settings", { settings: next });
+      edits++;
+      state.settings = await invoke("save_settings", { settings: next, base: previous });
       autoBackup.schedule();
     } catch (err) {
       state.settings = previous;
@@ -2166,6 +2168,7 @@ els.calForm.addEventListener("submit", async (e) => {
 els.calDelete.addEventListener("click", async () => {
   const cal = state.editing;
   if (!cal) return;
+  if (state.syncing) { els.calError.textContent = "Synchronisation en cours, réessaie dans un instant."; return; }
   if (state.settings.calendars.length === 1) {
     els.calError.textContent = "Garde au moins un agenda. Pour tout effacer, utilise « Réinitialiser mes données ».";
     return;
@@ -2342,13 +2345,16 @@ els.resetBtn.addEventListener("click", async () => {
     "Tout effacer",
   );
   if (!ok) return;
+  if (state.syncing) { toast("Synchronisation en cours, réessaie dans un instant."); return; }
   try {
+    state.syncing = true; // plus rien ne doit réécrire de données pendant l'effacement
     autoBackup.cancel();
     await autoBackup.flush();
     await invoke("reset_data");
     for (const k of ["mze-theme", RECENT_KEY, VIEW_KEY, MOTION_KEY, INSTALL_KEY, AUTO_BACKUP_KEY]) { try { localStorage.removeItem(k); } catch {} }
     location.reload();
   } catch (err) {
+    state.syncing = false;
     toast(`Réinitialisation impossible : ${err}`);
   }
 });
@@ -2526,7 +2532,7 @@ const anyDialogOpen = () => !!document.querySelector("dialog[open]");
 document.addEventListener("keydown", (e) => {
   if (els.app.hidden || anyDialogOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.target instanceof Element && e.target.matches("input, textarea")) return;
-  if (e.key === "/") { e.preventDefault(); switchTab("schedule"); els.searchInput.focus(); return; }
+  if (e.key === "/") { e.preventDefault(); switchTab("schedule"); els.searchInput.focus(); enterSearch(); return; }
   if (state.tab !== "schedule" || isSearching()) return;
   if (e.key === "ArrowLeft") step(-1);
   else if (e.key === "ArrowRight") step(1);
@@ -2625,6 +2631,16 @@ async function hideSplash() {
   setTimeout(() => els.splash.remove(), 600); // filet de sécurité
 }
 
+let lastToday = startOfDay(nowWall());
+/** Minuit est passé : la vue suit, et tout ce qui dépend de la date est redessiné. */
+function followToday() {
+  const today = startOfDay(nowWall());
+  if (sameDay(today, lastToday)) return false;
+  state.selected = followDay(state.selected, lastToday, today);
+  lastToday = today;
+  return true;
+}
+
 let timersStarted = false;
 function startTimers() {
   if (timersStarted) return;
@@ -2632,12 +2648,15 @@ function startTimers() {
   // Indicateur « en cours » + rafraîchissement automatique.
   setInterval(() => {
     if (document.hidden) return; // rien en arrière-plan : tout est rattrapé au retour
-    if ((weekMode() || sameDay(state.selected, nowWall())) && !document.querySelector(".pressing")) renderDay();
+    if (document.querySelector(".pressing")) return;
+    if (followToday()) render();
+    else if (weekMode() || sameDay(state.selected, nowWall())) renderDay();
     renderStatus(); // « données anciennes » peut apparaître avec le temps
     if (shouldAutoRefresh()) refresh();
   }, 30_000);
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible") return;
+    followToday();
     render();
     if (shouldAutoRefresh()) refresh();
   });
@@ -2645,19 +2664,90 @@ function startTimers() {
 
 let pendingLinks = null; // lien meridian:// qui a lancé l'application
 
+/** Une lecture ratée n'est jamais traitée comme « aucune donnée » : le prochain enregistrement effacerait tout. */
+async function readStore() {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const settings = await invoke("load_settings");
+      const homework = await invoke("load_homework"), absences = await invoke("load_absences");
+      return { settings: { ...state.settings, ...settings }, homework: homework ?? [], absences: absences ?? [] };
+    } catch (err) {
+      // Fichier bloqué un instant, par un antivirus par exemple : on réessaie avant de déranger.
+      if (attempt === 3 || isDamaged(err)) throw err;
+      await new Promise((r) => setTimeout(r, 250 * attempt));
+    }
+  }
+}
+const isDamaged = (err) => String(err).startsWith("Fichier abîmé"); // même texte dans lib.rs
+
+/** Bloque l'application tant que les données ne sont pas lues : rien n'est affiché ni enregistré. */
+async function loadStore() {
+  let skipped = false;
+  for (;;) {
+    try {
+      Object.assign(state, await readStore());
+      els.recovery.hidden = true;
+      // La dernière sauvegarde auto contient peut-être ce qui manque : ne pas la remplacer.
+      if (skipped) state.settings = await invoke("save_settings", { settings: { ...state.settings, autoBackup: false } });
+      return;
+    } catch (err) {
+      const damaged = isDamaged(err);
+      els.recoveryText.textContent = damaged
+        ? "Un fichier de données est abîmé. Rien n'a été effacé. Tu peux continuer sans lui : il est gardé de côté, et la sauvegarde auto est mise en pause pour protéger ta dernière copie. Importe ensuite cette copie, puis réactive la sauvegarde auto dans Réglages."
+        : "Rien n'a été effacé. Un autre programme bloque peut-être les fichiers : attends un instant, puis réessaie.";
+      els.recoveryDetail.textContent = String(err);
+      els.recoverySkip.hidden = !damaged;
+      els.recovery.hidden = false;
+      await hideSplash();
+      const button = await new Promise((resolve) => {
+        els.recoveryRetry.onclick = els.recoverySkip.onclick = (e) => resolve(e.currentTarget);
+        els.recoveryRetry.focus();
+      });
+      if (button === els.recoverySkip) {
+        try { await invoke("set_aside_damaged"); skipped = true; } catch {} // la relecture dira pourquoi
+      }
+    }
+  }
+}
+
+/** Version web : un autre onglet a enregistré quelque chose. */
+let reloading = false, reloadAgain = false;
+async function reloadStore() {
+  reloadAgain = true;
+  if (reloading) return;
+  reloading = true;
+  try {
+    while (reloadAgain) {
+      reloadAgain = false;
+      if (state.syncing) { await new Promise((r) => setTimeout(r, 500)); reloadAgain = true; continue; }
+      const mark = edits;
+      const next = await readStore(), cache = await invoke("load_cached_schedule");
+      if (mark !== edits || state.syncing) { reloadAgain = true; continue; } // changé ici pendant la lecture
+      // Premier agenda ajouté, ou tout effacé, dans l'autre onglet : on repart du début.
+      if (!next.settings.calendars.length !== els.app.hidden) { location.reload(); return; }
+      Object.assign(state, next, { cache });
+      applyTheme(state.settings.theme);
+      applyMotion(state.settings.animations);
+      rebuild();
+      if (!els.app.hidden) render();
+      renderCourseAbsence();
+      renderCourseHomework();
+    }
+  } catch {} finally { reloading = false; } // l'affichage actuel reste valable
+}
+
 async function boot() {
   try { setMode(localStorage.getItem(VIEW_KEY)); } catch { setMode("week"); }
   await loadCampus();
-  try { state.settings = { ...state.settings, ...(await invoke("load_settings")) }; } catch {}
+  await loadStore();
   startCrashReports();
   applyTheme(state.settings.theme === "light" ? "light" : "dark");
   applyMotion(state.settings.animations);
   setZone(state.settings.timezone);
-  state.selected = startOfDay(nowWall());
+  state.selected = lastToday = startOfDay(nowWall());
+  try { await listen("data-changed", reloadStore); } catch {}
   try { await listen("sync-progress", (e) => progress.step(e.payload ?? {})); } catch {}
 
-  try { state.homework = (await invoke("load_homework")) ?? []; } catch {}
-  try { state.absences = (await invoke("load_absences")) ?? []; } catch {}
   try {
     await listen("deep-link://new-url", (e) => openLinks(e.payload));
     pendingLinks = await invoke("plugin:deep-link|get_current");

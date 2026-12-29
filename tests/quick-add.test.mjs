@@ -29,3 +29,19 @@ test("dates impossibles laissées dans le titre", () => {
   assert.equal(parseDay("2027-02-30"), null);
   assert.equal(parseDay(20270230), null);
 });
+
+test("mois abrégés, jour avec son numéro, numéros d'exercices", () => {
+  const cases = {
+    "R315 vendredi 15 janv TP": ["R3.15 Réseaux", "2027-01-15", "TP"],
+    "anglais 3 févr. exposé": ["Anglais", "2027-02-03", "Exposé"],
+    "anglais 5 nov oral": ["Anglais", "2027-11-05", "Oral"],
+    "R315 vendredi 15 TP": ["R3.15 Réseaux", "2027-01-15", "TP"],
+    "anglais vendredi 8 exercices": ["Anglais", "2027-01-01", "8 exercices"],
+    "anglais vendredi 20 questions": ["Anglais", "2027-01-01", "20 questions"],
+    "anglais exo 3/4": ["Anglais", null, "Exo 3/4"],
+    "anglais pages 10/12 demain": ["Anglais", "2026-12-29", "Pages 10/12"],
+    "anglais 10/12 demain": ["Anglais", "2026-12-29", "10/12"],
+    "anglais rapport 12/01": ["Anglais", "2027-01-12", "Rapport"],
+  };
+  for (const [input, expected] of Object.entries(cases)) assert.deepEqual(parse(input), expected, input);
+});

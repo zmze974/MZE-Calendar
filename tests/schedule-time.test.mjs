@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCourses, setZone, toInstant, wall } from "../src/schedule-time.js";
+import { buildCourses, setZone, toInstant, wall, followDay } from "../src/schedule-time.js";
 
 const cal = { id: "main", url: "https://emploidutemps.univ-reunion.fr/cal" };
 const other = { id: "x", url: "https://ade.univ-lyon.fr/cal" };
@@ -50,4 +50,10 @@ test("horaire déjà juste, ancien cache et journée entière : rien ne change",
 test("heure sans fuseau : affichée telle qu'écrite", () => {
   setZone("reunion");
   assert.deepEqual(show(buildCourses(cal, [raw({ floating: true, start: "2026-12-14T08:00:00+01:00", end: "2026-12-14T12:00:00+01:00", slots: [] })])), ["14 08:00-14 12:00"]);
+});
+
+test("après minuit, la vue suit le jour, sauf si un autre jour est ouvert", () => {
+  const [mon, tue, fri] = [14, 15, 18].map((d) => new Date(2026, 11, d));
+  assert.equal(followDay(mon, mon, tue), tue);
+  assert.equal(followDay(fri, mon, tue), fri);
 });

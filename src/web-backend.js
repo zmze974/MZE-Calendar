@@ -3,6 +3,7 @@
 
 import { parseCalendar, localIso } from "./ics-parser.js";
 import { SENTRY_DSN } from "./config.js";
+import { mergeList, mergeSettings } from "./merge.js";
 import { beforeSend, envelope, parseDsn } from "./diagnostics.js";
 import { OPTIONAL_TABS, cleanPeriod, cleanPeriodHours, isFileUrl } from "./transfer.js";
 
@@ -10,10 +11,15 @@ import { OPTIONAL_TABS, cleanPeriod, cleanPeriodHours, isFileUrl } from "./trans
 // Nom d'origine : le changer ferait perdre les données déjà enregistrées.
 const DB_NAME = "mze-calendar";
 const STORE = "data";
-const TIMEOUT_MS = 20_000;
+const TIMEOUT_MS = 20_000; // silence maximal du serveur
+const TOTAL_TIMEOUT_MS = 180_000; // un réseau lent mais qui avance peut finir
 const MAX_ICS_BYTES = 20 * 1024 * 1024;
 const listeners = new Set();
 const emit = (payload) => { for (const cb of listeners) cb({ event: "sync-progress", payload }); };
+
+// Prévient les autres onglets qu'il faut relire les données.
+const channel = globalThis.BroadcastChannel ? new BroadcastChannel(`${DB_NAME}-data`) : null;
+const changed = () => channel?.postMessage("changed");
 
 let opening = null;
 function database() {
@@ -37,7 +43,19 @@ async function transaction(mode, work) {
   });
 }
 const read = async (key, fallback) => (await transaction("readonly", (s) => s.get(key))) ?? fallback;
-const write = (key, value) => transaction("readwrite", (s) => { s.put(value, key); });
+/** Enregistre `mine`, fusionné avec ce qu'un autre onglet a pu écrire depuis `base`. Retourne le résultat. */
+async function save(key, mine, base, merge) {
+  let out = mine;
+  await transaction("readwrite", (s) => {
+    const req = s.get(key);
+    req.onsuccess = () => {
+      if (base && req.result) out = merge(base, mine, req.result);
+      s.put(out, key);
+    };
+  });
+  changed();
+  return out;
+}
 /** Relit, modifie et réécrit le cache d'un bloc, même si deux onglets sont ouverts. */
 const updateCache = (change) => transaction("readwrite", (s) => {
   const req = s.get("cache");
@@ -82,7 +100,8 @@ const BLOCKED = "Ton établissement ne permet pas à un site web de lire cet age
 
 async function download(id, url) {
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  let timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
+  const totalTimer = setTimeout(() => abort.abort(), TOTAL_TIMEOUT_MS);
   try {
     const response = await fetch(url, { signal: abort.signal, credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store" });
     if (!response.ok) {
@@ -97,6 +116,8 @@ async function download(id, url) {
     for (const reader = response.body.getReader(); ;) {
       const { done, value } = await reader.read();
       if (done) break;
+      clearTimeout(timer);
+      timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
       chunks.push(value);
       received += value.length;
       if (received > MAX_ICS_BYTES) { abort.abort(); throw "Calendrier trop volumineux."; }
@@ -108,7 +129,7 @@ async function download(id, url) {
     if (abort.signal.aborted) throw "Serveur trop lent : pas de réponse après 20 secondes.";
     // Le navigateur ne dit pas si c'est un blocage du serveur (CORS) ou le réseau.
     throw navigator.onLine ? BLOCKED : "Pas de connexion internet.";
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); clearTimeout(totalTimer); }
 }
 
 async function store(id, sourceUrl, bytes) {
@@ -122,6 +143,7 @@ async function store(id, sourceUrl, bytes) {
   step("save");
   const entry = { fetchedAt: localIso(new Date()), sourceUrl, courses };
   await updateCache((calendars) => { calendars[id] = entry; });
+  changed();
   navigator.storage?.persist?.().catch(() => {}); // demande au navigateur de ne pas purger les données
   return entry;
 }
@@ -141,9 +163,8 @@ async function saveFile(name, type, content) {
 
 const commands = {
   load_settings: async () => ({ ...DEFAULTS, ...(await read("settings", {})) }),
-  save_settings: async ({ settings }) => {
-    const clean = sanitize(settings);
-    await write("settings", clean);
+  save_settings: async ({ settings, base }) => {
+    const clean = await save("settings", sanitize(settings), base, mergeSettings);
     await updateCache((calendars) => { for (const id of Object.keys(calendars)) if (!clean.calendars.some((c) => c.id === id)) delete calendars[id]; });
     return clean;
   },
@@ -156,9 +177,9 @@ const commands = {
   },
   import_ics: ({ id, url, bytes }) => store(id, url, bytes),
   load_homework: () => read("homework", []),
-  save_homework: ({ items }) => write("homework", items),
+  save_homework: ({ items, base }) => save("homework", items, base, mergeList),
   load_absences: () => read("absences", []),
-  save_absences: ({ items }) => write("absences", items),
+  save_absences: ({ items, base }) => save("absences", items, base, mergeList),
   export_ics: ({ content }) => saveFile("meridian.ics", "text/calendar", content),
   export_backup: ({ content }) => saveFile(`meridian-${localIso(new Date()).slice(0, 10)}.json`, "application/json", content),
   open_link: async ({ url }) => {
@@ -172,7 +193,7 @@ const commands = {
     if (!target || !beforeSend(event) || !(await commands.load_settings()).crashReports) return;
     await fetch(target.url, { method: "POST", body: envelope(event), credentials: "omit", referrerPolicy: "no-referrer", keepalive: true });
   },
-  reset_data: () => transaction("readwrite", (s) => { s.clear(); }),
+  reset_data: async () => { await transaction("readwrite", (s) => { s.clear(); }); changed(); },
 };
 
 export async function webInvoke(cmd, args = {}) {
@@ -182,5 +203,6 @@ export async function webInvoke(cmd, args = {}) {
 
 export async function webListen(event, cb) {
   if (event === "sync-progress") listeners.add(cb);
+  if (event === "data-changed") channel?.addEventListener("message", () => cb());
   return () => listeners.delete(cb);
 }

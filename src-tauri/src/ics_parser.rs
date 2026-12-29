@@ -129,7 +129,7 @@ fn parse_dt(p: &Property) -> Option<(DateTime<FixedOffset>, bool)> {
 
     let is_date = param(p, "VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE")) || v.len() == 8;
     if is_date {
-        let day = NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d").ok()?;
+        let day = NaiveDate::parse_from_str(v.get(..8.min(v.len()))?, "%Y%m%d").ok()?;
         return Some((local_from_naive(day.and_hms_opt(0, 0, 0)?)?, true));
     }
 
@@ -240,6 +240,10 @@ fn time_slots(desc: &str, start: DateTime<FixedOffset>) -> Vec<[u16; 2]> {
     let date = regex(&DATE, r"\b(\d{1,2})/(\d{1,2})(?:/\d{2,4})?\b");
     let group = regex(&GROUP, r"(?i)\b(?:td|tp|gr?|groupe)\s*\d+\w*");
 
+    let low = desc.to_lowercase();
+    if ["déplac", "deplac", "report"].iter().any(|k| low.contains(k)) {
+        return Vec::new(); // rien ne dit laquelle des plages est la bonne
+    }
     // Jour du cours, en heure locale comme à La Réunion.
     let days = [start.date_naive(), (start.with_timezone(&Utc) + Duration::hours(4)).date_naive()];
     let mut slots: Vec<[u16; 2]> = Vec::new();
@@ -256,7 +260,7 @@ fn time_slots(desc: &str, start: DateTime<FixedOffset>) -> Vec<[u16; 2]> {
             let whole = found.get(0).expect("groupe 0");
             let before = line[previous_end..whole.start()].to_lowercase();
             previous_end = whole.end();
-            if ["au lieu d", "initialement", "et non", "annul", "sauf", "pause"].iter().any(|k| before.contains(k)) {
+            if ["au lieu d", "initialement", "et non", "annul", "sauf", "pause", "avant", "ouvert"].iter().any(|k| before.contains(k)) {
                 continue;
             }
             if let Some(g) = group.find_iter(&before).last() {
@@ -390,10 +394,24 @@ END:VCALENDAR\r\n";
             "12h à 10h",
             "25h à 26h",
             "Pause de 11h50 à 13h20",
+            "10h à 12h déplacé à 14h - 16h",
+            "Bâtiment ouvert de 7h à 19h",
         ] {
             assert!(slots(desc).is_empty(), "{desc} → {:?}", slots(desc));
         }
+        assert_eq!(slots("avant : 8h-10h, maintenant : 10h-12h"), vec![[600, 720]]);
         assert_eq!(slots("13h à 15h au lieu de 10h à 12h"), vec![[780, 900]]);
+    }
+
+    /// Une date abîmée fait ignorer l'événement, sans jamais fermer l'application.
+    #[test]
+    fn survives_malformed_dates() {
+        for date in ["2026121é", "é2026121", "20261é", "", "é", "20261218Té80000", "99999999T999999Z"] {
+            for name in ["DTSTART", "DTSTART;VALUE=DATE", "DTEND"] {
+                let raw = SAMPLE.replacen(if name == "DTEND" { "DTEND:20261218T100000Z" } else { "DTSTART:20261218T080000Z" }, &format!("{name}:{date}"), 1);
+                assert!(!parse_calendar(&raw).unwrap().is_empty(), "{name}:{date}");
+            }
+        }
     }
 
     #[test]

@@ -114,3 +114,13 @@ test("ancien nom : sauvegardes et liens MZE Calendar toujours acceptés", () => 
   assert.ok(LINK_PREFIX.startsWith("meridian://"));
   assert.deepEqual(decodeHomework(`mzecal://homework?d=${code}`), decodeHomework(LINK_PREFIX + code));
 });
+
+test("sauvegarde web : deux fichiers du même nom restent deux agendas", () => {
+  const file = (id) => cal(id, "local:ADECal.ics");
+  const saved = data({ settings: { calendars: [file("main"), file("ami")] }, absences: [abs("main|u|s"), abs("ami|v|s", { calendarId: "ami" })] });
+  const read = readBackup(makeBackup(saved), { files: true });
+  const out = mergeBackup(data({ settings: { calendars: [] } }), read, options);
+  assert.deepEqual(out.settings.calendars.map((c) => c.id), ["main", "ami"]);
+  assert.deepEqual(out.absences.map((r) => r.calendarId), ["main", "ami"]);
+  assert.equal(mergeBackup({ ...saved }, read, options).stats.calendars, 0); // réimport : pas de doublon
+});

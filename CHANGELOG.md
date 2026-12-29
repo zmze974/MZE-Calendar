@@ -3,6 +3,36 @@
 Toutes les évolutions notables de Meridian (anciennement MZE Calendar) sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## 1.0.1
+
+Mise à jour conseillée à tout le monde : elle corrige des pertes de données possibles.
+
+### Données protégées
+- Une lecture ratée au démarrage n'affiche plus une liste vide, qui effaçait devoirs et absences au prochain ajout. L'application réessaie, puis demande quoi faire. La sauvegarde auto n'est plus remplacée dans ce cas.
+- Windows : si un fichier de MZE Calendar est bloqué au premier lancement, rien n'est laissé de côté et la reprise recommence. Les devoirs et absences oubliés par la 1.0.0 sont repris.
+- Version web : deux onglets ouverts gardent les changements de l'un et de l'autre.
+- Import d'une sauvegarde web : deux agendas venant de fichiers du même nom ne sont plus mélangés.
+- Les absences restent rattachées à leurs cours quand l'appareil change de fuseau horaire.
+
+### Vie privée
+- Le lien d'agenda n'est plus transmis au serveur vers lequel ton établissement redirige, et une redirection non chiffrée est refusée.
+
+### Corrigé
+- Une date mal écrite dans un agenda ne ferme plus l'application.
+- L'emploi du temps passe au jour suivant après minuit.
+- Ajout rapide : « vendredi 15 janv » et « vendredi 15 » sont compris, « exo 3/4 » et « pages 10/12 » ne sont plus pris pour des dates.
+- Réseau lent : un téléchargement qui avance n'est plus coupé après 20 secondes.
+- Les fichiers `.ics` qui commencent par une marque UTF-8 sont acceptés sur Windows et Android.
+- « Corriger les horaires » ne se fie plus aux descriptions qui parlent d'un cours déplacé ou reporté.
+- Export `.ics` : un devoir sur une journée entière ne déborde plus sur le lendemain.
+- Les confirmations s'affichent devant la fenêtre ouverte, et la réception de devoirs n'annonce le QR code que sur Android.
+- Clavier : les jours et les cours sont accessibles avec Tab, et la position n'est plus perdue quand l'écran se redessine.
+- Contrastes du thème clair, petits écrans et résumés de l'onglet Campus.
+
+### Publication
+- Windows : un seul installeur, le `.msi`.
+- Une version n'est visible qu'une fois tous ses fichiers prêts. La clé Android est isolée de la compilation, et les outils de publication sont figés.
+
 ## 1.0.0
 
 Première version stable. **MZE Calendar s'appelle maintenant Meridian**, comme les méridiens qui fixent les fuseaux horaires.
@@ -69,7 +99,7 @@ Première version stable. **MZE Calendar s'appelle maintenant Meridian**, comme 
 - Devoirs : barre d'ajout rapide (« R315 vendredi TP Wireshark ») qui reconnaît la matière et la date, avec aperçu modifiable.
 - Partage de devoirs par QR code dessiné dans l'application, code texte ou lien `mzecal://`, avec aperçu et détection des doublons à la réception. Aucune permission caméra.
 - Sauvegarde et import `.json` (agendas, devoirs, absences, réglages) par fusion, y compris depuis l'écran d'accueil.
-- Compilation automatique du `.msi` et du `.exe` par GitHub Actions à chaque envoi.
+- Compilation automatique du `.msi` par GitHub Actions à chaque envoi.
 - Suivi des absences, 100 % local : marquage d'un cours commencé ou passé (présent, absent non justifié, absent justifié avec motif), vue « Absences » avec cumul d'heures, détail par matière, historique et filtres.
 - Mobile : barre du bas personnalisable (4 onglets au plus) et bouton d'accès permanent aux absences. PC : onglet dans la barre latérale.
 - Réglages → Affichage : « Corriger les horaires » applique les plages écrites dans la description (« 10h à 11h50 et 13h20 à 14h15 »), découpe la séance et fait apparaître la pause. Désactivé par défaut ; en cas de doute, l'horaire de l'agenda est conservé.
@@ -109,7 +139,7 @@ Première version stable. **MZE Calendar s'appelle maintenant Meridian**, comme 
 ## [0.0.1] — 2026-12-18
 
 ### Ajouté
-- Première version : Windows (`.exe` / `.msi`) et Android (`.apk`).
+- Première version : Windows (`.msi`) et Android (`.apk`).
 - Onboarding par lien `.ics` (ADE, Celcat, Hyperplanning…).
 - Cache local et mode hors-ligne : le cache n'est jamais écrasé en cas d'échec réseau.
 - Rafraîchissement manuel (bouton, tirer vers le bas) et automatique au-delà de 30 minutes.

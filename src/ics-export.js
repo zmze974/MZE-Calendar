@@ -12,6 +12,9 @@ const utc = (d) => d.toISOString().replace(/[-:]|\.\d{3}/g, "");
 const dateOnly = (d) => `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 const escapeText = (s) => String(s ?? "").replace(/[\\;,]/g, "\\$&").replace(/\r\n|\r|\n/g, "\\n");
 
+/** Dernier jour inclus d'un cours « journée entière », dont la fin est le lendemain à minuit. */
+export const lastDay = (start, end) => new Date(Math.max(+start, +new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1)));
+
 /** Lignes de 75 octets au plus, sans couper un caractère UTF-8. */
 function fold(line) {
   const encoder = new TextEncoder();

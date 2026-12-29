@@ -14,7 +14,6 @@
 
 <a id="télécharger"></a>
 [![Télécharger pour Android (.apk)](https://img.shields.io/badge/Android-.apk-0A84FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/zmze974/Meridian/releases/latest)
-[![Télécharger pour Windows (.exe)](https://img.shields.io/badge/Windows-.exe-004CE1?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zmze974/Meridian/releases/latest)
 [![Télécharger pour Windows (.msi)](https://img.shields.io/badge/Windows-.msi-004CE1?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/zmze974/Meridian/releases/latest)
 
 [Aperçu](#aperçu) · [Fonctionnalités](#fonctionnalités) · [iPhone et web](https://zmze974.github.io/Meridian/) · [Confidentialité & RGPD](#confidentialité--rgpd) · [Charte graphique](docs/BRAND.md) · [Releases](https://github.com/zmze974/Meridian/releases)
@@ -128,15 +127,11 @@ Les icônes Android du dépôt (`src-tauri/icons/android/`) utilisent un premier
 ### Versions et publication
 
 Versionnage sémantique : `1.0.x` pour les corrections, `1.x.0` pour les nouveautés.
-À chaque version : numéro mis à jour dans `package.json`, `src-tauri/Cargo.toml` et `src-tauri/tauri.conf.json`, entrée dans le [CHANGELOG](CHANGELOG.md), puis :
+À chaque version : numéro mis à jour dans `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src/app.js` et `src/index.html`, entrée dans le [CHANGELOG](CHANGELOG.md), puis fusion dans `main`.
+Ensuite, sur GitHub : **Actions → Release → Run workflow**, depuis `main`.
 
-```powershell
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-Le workflow compile l'installeur Windows, l'APK et l'AAB, puis les publie dans Releases.
-Il s'arrête avant de publier si les secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` et `ANDROID_KEY_ALIAS` manquent.
+Le workflow compile le `.msi`, l'APK et l'AAB, les ajoute à un brouillon, puis crée le tag et publie la version quand tout est prêt.
+Il s'arrête sans rien publier si un build échoue, si la version existe déjà, ou si les secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` et `ANDROID_KEY_ALIAS` manquent.
 
 </details>
 

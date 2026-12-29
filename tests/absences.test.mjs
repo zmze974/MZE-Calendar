@@ -116,3 +116,19 @@ test("seuils 5 % (non justifiées) et 10 % (total)", () => {
   assert.deepEqual([five.percent, five.limitMs / H, five.leftMs / H, ten.percent], [3, 5, 2, 4.5]);
   assert.deepEqual(quotas(list, 0), []);
 });
+
+test("changement de fuseau : le cours garde son absence, sans la compter deux fois", () => {
+  const at = (h) => new Date(Date.UTC(2026, 11, 14, h));
+  const course = (start, part = "") => ({ cal: { id: "main" }, subject: "S", session: `main|u|${start}`, key: `main|u|${start}${part}`, part: part ? 1 : 0, corrected: !!part });
+  const reunion = course("2026-12-14T08:00:00+04:00"), paris = course("2026-12-14T05:00:00+01:00"), utc = course("2026-12-14T04:00:00Z");
+  const list = setRecord([], reunion, "unjustified", { s: at(4), e: at(6) });
+  assert.equal(findRecord(list, paris, at(4)), list[0]);
+  assert.equal(findRecord(list, utc, at(4)), list[0]);
+  assert.equal(setRecord(list, paris, "justified", { s: at(4), e: at(6) }).length, 1);
+  assert.equal(findRecord(list, course("2026-12-15T05:00:00+01:00"), at(28)), undefined);
+  assert.equal(findRecord(list, course("2026-12-14T08:00:00+01:00"), at(7)), list[0]); // agenda sans fuseau : même heure écrite
+  const slot = course("2026-12-14T05:00:00+01:00", "|1");
+  assert.equal(findRecord(list, slot, at(5)), list[0]);
+  const bySlot = setRecord([], course("2026-12-14T08:00:00+04:00", "|1"), "unjustified", { s: at(5), e: at(6) });
+  assert.equal(setRecord(bySlot, paris, "unjustified", { s: at(4), e: at(6) }).length, 1);
+});
