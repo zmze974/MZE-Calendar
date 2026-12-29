@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 
-const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+// Sous Windows, git écrit les fins de ligne en CRLF.
+const read = (f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 test("même version partout", () => {
   const { version } = JSON.parse(read("package.json"));
@@ -49,8 +50,7 @@ test("nom : l'ancien ne s'affiche plus nulle part", () => {
 });
 
 test("publication : actions figées, .msi seul, clé Android isolée, rien de public avant la fin", () => {
-  const dir = new URL("../.github/workflows/", import.meta.url);
-  const flows = Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(new URL(f, dir), "utf8")]));
+  const flows = Object.fromEntries(readdirSync(new URL("../.github/workflows/", import.meta.url)).map((f) => [f, read(`.github/workflows/${f}`)]));
   for (const [f, text] of Object.entries(flows)) {
     for (const [, ref] of text.matchAll(/uses: (\S+)/g)) assert.match(ref, /^\.\/|@[0-9a-f]{40}$/, `${f} : ${ref}`);
     assert.doesNotMatch(text, /nsis|\.exe\b|secrets: inherit/i, f);
