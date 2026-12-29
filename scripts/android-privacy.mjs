@@ -13,6 +13,9 @@ xml = xml.replace("<application", '<application\n        android:allowBackup="fa
 if (!xml.includes("android.permission.CAMERA")) {
   xml = xml.replace("<application", '<uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />\n    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />\n\n    <application');
 }
+// Le modèle Tauri se déclare aussi pour les téléviseurs : l'application n'est pas prévue pour.
+xml = xml.replace(/\s*<!--[^>]*TV[^>]*-->/g, "").replace(/\s*<(category|uses-feature)[^>]*android\.(software\.leanback|intent\.category\.LEANBACK_LAUNCHER)"[^>]*\/>/g, "");
+if (/leanback/i.test(xml)) throw new Error("AndroidManifest.xml : déclaration TV encore présente");
 writeFileSync(path, xml);
 
 const domains = ["root", "file", "database", "sharedpref", "external"].map((d) => `        <exclude domain="${d}" path="." />`).join("\n");

@@ -36,6 +36,20 @@ jobs:
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
 
+      - name: Vérifier que le .msi remplacera bien l'ancienne version
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem src-tauri/target/release/bundle/msi/*.msi | Select-Object -First 1).FullName
+          $db = (New-Object -ComObject WindowsInstaller.Installer).OpenDatabase($msi, 0)
+          function Prop($name) {
+            $view = $db.OpenView("SELECT Value FROM Property WHERE Property = '$name'")
+            $view.Execute()
+            $view.Fetch().StringData(1)
+          }
+          $code = Prop UpgradeCode
+          "$(Prop ProductName) $(Prop ProductVersion) $(Prop Manufacturer) $code"
+          if ($code -ne "{7293F654-AB9E-5806-875B-EE69D0EC21D7}") { throw "UpgradeCode inattendu : $code" }
+
       - uses: actions/upload-artifact@v4
         with:
           name: Meridian-Windows
