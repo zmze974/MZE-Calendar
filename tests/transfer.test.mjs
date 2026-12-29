@@ -100,3 +100,17 @@ test("sauvegarde : une absence manuelle fait l'aller-retour sans se doubler", ()
   const local = { settings: { calendars: [] }, homework: [], absences: [r] };
   assert.equal(mergeBackup(local, backup, { newId: () => "n", homeworkKey: (h) => h.id }).absences.length, 1);
 });
+
+test("ancien nom : sauvegardes et liens MZE Calendar toujours acceptés", () => {
+  const h = { id: "h", subject: "R1", text: "TP", done: false, calendarId: "main", after: "2026-10-01T00:00:00.000Z", createdAt: "2026-10-01T00:00:00.000Z", updatedAt: "2026-10-01T00:00:00.000Z" };
+  const now = makeBackup({ settings: { calendars: [] }, homework: [h], absences: [] });
+  assert.equal(JSON.parse(now).app, "meridian");
+  const old = now.replace('"app": "meridian"', '"app": "mze-calendar"');
+  assert.notEqual(old, now);
+  assert.deepEqual(readBackup(old), readBackup(now));
+  assert.throws(() => readBackup(now.replace('"app": "meridian"', '"app": "autre"')), /pas une sauvegarde Meridian/);
+
+  const code = encodeHomework([{ subject: "R1", text: "TP", day: null }]);
+  assert.ok(LINK_PREFIX.startsWith("meridian://"));
+  assert.deepEqual(decodeHomework(`mzecal://homework?d=${code}`), decodeHomework(LINK_PREFIX + code));
+});

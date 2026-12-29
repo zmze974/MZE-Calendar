@@ -7,7 +7,7 @@ const MAX_URL = 2000;
 /** Texte d'un QR code → lien d'agenda. Lève une erreur lisible si ce n'en est pas un. */
 export function agendaFromQr(text) {
   const value = String(text ?? "").trim();
-  if (/^mzecal:/i.test(value)) throw new Error("Ce QR code contient des devoirs, pas un agenda. Scanne-le avec l'appareil photo du téléphone.");
+  if (/^(meridian|mzecal):/i.test(value)) throw new Error("Ce QR code contient des devoirs, pas un agenda. Scanne-le avec l'appareil photo du téléphone.");
   if (value.length > MAX_URL || !/^(https?|webcal):\/\/[^\s<>"]+$/i.test(value)) throw new Error("Ce QR code ne contient pas de lien d'agenda.");
   let url;
   try { url = new URL(value.replace(/^webcal:/i, "https:")); } catch { throw new Error("Ce QR code ne contient pas de lien d'agenda."); }

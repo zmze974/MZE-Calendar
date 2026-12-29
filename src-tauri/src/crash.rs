@@ -27,7 +27,7 @@ fn endpoint(dsn: Option<&str>) -> Option<String> {
 }
 
 fn target() -> Option<String> {
-    endpoint(option_env!("MZE_SENTRY_DSN"))
+    endpoint(option_env!("MERIDIAN_SENTRY_DSN"))
 }
 
 fn check(event: &Value) -> Result<String, String> {
@@ -44,7 +44,7 @@ fn check(event: &Value) -> Result<String, String> {
     }
     let mut full = event.clone();
     // `infer_ip` : demande à Sentry de ne pas enregistrer l'adresse IP.
-    full["sdk"] = json!({ "name": "mze.calendar", "version": "1", "settings": { "infer_ip": "never" } });
+    full["sdk"] = json!({ "name": "meridian", "version": "1", "settings": { "infer_ip": "never" } });
     Ok(format!("{}\n{{\"type\":\"event\"}}\n{full}\n", json!({ "event_id": id })))
 }
 

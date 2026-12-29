@@ -1,6 +1,6 @@
 name: Release
 
-# Pousser un tag « v0.0.1 » déclenche la compilation Windows + Android
+# Pousser un tag « v1.0.0 » déclenche la compilation Windows + Android
 # et publie les binaires dans GitHub Releases.
 on:
   push:
@@ -10,12 +10,33 @@ permissions:
   contents: write
 
 jobs:
+  # Une version signée avec une clé jetable ne pourrait jamais être mise à jour : on refuse de publier.
+  check-key:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Vérifier la clé de signature Android et le numéro de version
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Ajoute les secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et ANDROID_KEY_ALIAS, puis relance."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/k.jks"
+          keytool -list -keystore "$RUNNER_TEMP/k.jks" -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
+          rm -f "$RUNNER_TEMP/k.jks"
+      - uses: actions/checkout@v7
+      - run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+
   create-release:
+    needs: check-key
     runs-on: ubuntu-latest
     steps:
       - uses: softprops/action-gh-release@v2
         with:
-          name: MZE Calendar ${{ github.ref_name }}
+          name: Meridian ${{ github.ref_name }}
           draft: false
           generate_release_notes: true
 
@@ -45,85 +66,18 @@ jobs:
             src-tauri/target/release/bundle/msi/*.msi
 
   android:
-    needs: create-release
+    needs: check-key
+    uses: ./.github/workflows/build-android.yml
+    secrets: inherit
+
+  publish-android:
+    needs: [create-release, android]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-java@v6
-        with: { distribution: temurin, java-version: 17 }
-      # Le SDK et le NDK Android sont préinstallés sur les runners Ubuntu de GitHub.
-      - name: Configurer le SDK / NDK Android
-        run: |
-          set -euo pipefail
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
-            NDK="$ANDROID_NDK_LATEST_HOME"
-          else
-            SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-            yes | "$SDKM" --licenses > /dev/null || true
-            "$SDKM" --install "ndk;27.2.12479018"
-            NDK="$ANDROID_HOME/ndk/27.2.12479018"
-          fi
-          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
-          echo "NDK utilisé : $NDK"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
-      - uses: swatinem/rust-cache@v2
-        with: { workspaces: src-tauri }
-
-      - run: npm ci
-      - name: Générer le projet Android
-        run: |
-          npx tauri android init --ci
-          # Icônes du dépôt (icône adaptative plein cadre, fond bleu) : ne pas régénérer ici.
-          cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
-          ls src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/
-      - name: Garder les données sur l'appareil (pas de sauvegarde Google)
-        run: node scripts/android-privacy.mjs
-      - name: Vérifier la permission INTERNET
-        run: |
-          set -euo pipefail
-          M=src-tauri/gen/android/app/src/main/AndroidManifest.xml
-          if ! grep -q 'android.permission.INTERNET' "$M"; then
-            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' "$M"
-            echo "Permission INTERNET ajoutée."
-          fi
-          grep -n 'uses-permission' "$M"
-      - name: Build APK
-        run: npx tauri android build --apk --target aarch64 armv7
-        env:
-          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-
-      # Signature : utilise la clé du dépôt si les secrets existent, sinon une clé
-      # jetable (APK installable, mais les mises à jour exigeront une désinstallation).
-      - name: Signer l'APK
-        env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-        run: |
-          set -euo pipefail
-          if [ -n "${KEYSTORE_B64}" ]; then
-            echo "${KEYSTORE_B64}" | base64 -d > release.jks
-          else
-            echo "::warning::Aucun keystore configuré : signature avec une clé temporaire."
-            KEYSTORE_PASSWORD=temp-password KEY_ALIAS=mze
-            keytool -genkeypair -keystore release.jks -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 \
-              -validity 10000 -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
-              -dname "CN=MZE Calendar"
-          fi
-          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
-          UNSIGNED=$(find src-tauri/gen/android/app/build/outputs/apk -name '*-release-unsigned.apk' | head -1)
-          OUT="MZE-Calendar-${GITHUB_REF_NAME}.apk"
-          "$BT/zipalign" -f -p 4 "$UNSIGNED" aligned.apk
-          "$BT/apksigner" sign --ks release.jks --ks-key-alias "$KEY_ALIAS" \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" --key-pass "pass:$KEYSTORE_PASSWORD" --out "$OUT" aligned.apk
-          "$BT/apksigner" verify "$OUT"
-          echo "APK=$OUT" >> "$GITHUB_ENV"
-
+      - uses: actions/download-artifact@v4
+        with: { name: Meridian-Android, path: out }
       - uses: softprops/action-gh-release@v2
         with:
-          files: ${{ env.APK }}
+          files: |
+            out/*.apk
+            out/*.aab

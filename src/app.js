@@ -1,4 +1,4 @@
-// MZE Calendar — frontend (JS pur, aucune étape de build).
+// Meridian — frontend (JS pur, aucune étape de build).
 import { createAutoBackup } from "./auto-backup.js";
 import { createBack, watchHistory } from "./back.js";
 import { install, invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
@@ -12,14 +12,15 @@ import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SH
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-const VERSION = "0.9.0-beta.3"; // vérifié par tests/version.test.mjs
-const PRIVACY_URL = "https://zmze974.github.io/MZE-Calendar/privacy.html";
+const VERSION = "1.0.0"; // vérifié par tests/version.test.mjs
+const PRIVACY_URL = "https://zmze974.github.io/Meridian/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
 const STALE_LOW_DATA_MS = 3 * 3_600_000; // mode bas débit
 const STALE_CELLULAR_MS = 24 * 3_600_000; // mode bas débit sur données mobiles
 const RETRY_MS = 5 * 60_000;             // délai minimal après un échec
 const SEARCH_DAYS = 90;
+// Clés « mze-… » : nom d'origine, gardé pour ne pas perdre les préférences déjà enregistrées.
 const RECENT_KEY = "mze-recent-searches";
 const RECENT_MAX = 5;
 const VIEW_KEY = "mze-schedule-view";
@@ -1041,7 +1042,7 @@ els.quickForm.addEventListener("submit", (e) => {
   toast(due ? `Devoir ajouté pour ${fmtDue(due)}` : "Devoir ajouté sans date");
 });
 
-// ---------- Partage : QR code, code texte, lien mzecal:// ----------
+// ---------- Partage : QR code, code texte, lien meridian:// ----------
 
 const homeworkDay = (h) => { const due = dueCourse(h); return due ? isoDay(due.s) : null; };
 /** Deux devoirs identiques ont la même matière, le même texte et la même date. */
@@ -1079,7 +1080,7 @@ function shareHomework(list) {
   els.shareQr.replaceChildren(...(fits ? [drawQr(link)] : []));
   els.shareQr.hidden = !fits;
   els.shareQrHint.textContent = fits
-    ? "À scanner avec l'appareil photo d'un téléphone Android où MZE Calendar est installé. Sinon, envoie le code texte."
+    ? "À scanner avec l'appareil photo d'un téléphone Android où Meridian est installé. Sinon, envoie le code texte."
     : "Trop de contenu pour un QR code facile à scanner. Envoie le code texte ci-dessous, ou sélectionne moins de devoirs.";
   els.shareCode.value = code;
   els.shareSend.hidden = !navigator.share;
@@ -1126,7 +1127,7 @@ els.shareCopy.addEventListener("click", async () => {
   toast((await copyText(els.shareCode.value)) ? "Code copié" : "Copie impossible sur cet appareil");
 });
 els.shareSend.addEventListener("click", () => {
-  navigator.share({ title: "Devoirs MZE Calendar", text: els.shareCode.value }).catch(() => {});
+  navigator.share({ title: "Devoirs Meridian", text: els.shareCode.value }).catch(() => {});
 });
 
 let received = [];
@@ -1188,7 +1189,7 @@ els.receiveForm.addEventListener("submit", (e) => {
 
 /** Lien ouvert par le système : aperçu seulement, jamais d'ajout automatique. */
 function openLinks(urls) {
-  const url = (urls ?? []).find((u) => typeof u === "string" && /^mzecal:\/\/homework\/?\?d=/i.test(u));
+  const url = (urls ?? []).find((u) => typeof u === "string" && /^(meridian|mzecal):\/\/homework\/?\?d=/i.test(u));
   if (url) openReceive(url);
 }
 
@@ -1245,7 +1246,7 @@ els.backupFile.addEventListener("change", async () => {
   if (!file) return;
   try {
     if (!file.size) throw new Error("Ce fichier est vide : la sauvegarde n'a pas été écrite. Refais un export depuis l'application.");
-    if (file.size > MAX_BACKUP_BYTES) throw new Error("Ce fichier est trop gros pour une sauvegarde MZE Calendar.");
+    if (file.size > MAX_BACKUP_BYTES) throw new Error("Ce fichier est trop gros pour une sauvegarde Meridian.");
     backup = readBackup(await file.text(), { files: isWeb });
   } catch (err) { toast(err.message); return; }
   els.backupPrefs.checked = !state.settings.calendars.length; // app vide : on reprend tout
@@ -2642,7 +2643,7 @@ function startTimers() {
   });
 }
 
-let pendingLinks = null; // lien mzecal:// qui a lancé l'application
+let pendingLinks = null; // lien meridian:// qui a lancé l'application
 
 async function boot() {
   try { setMode(localStorage.getItem(VIEW_KEY)); } catch { setMode("week"); }

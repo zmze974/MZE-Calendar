@@ -9,7 +9,7 @@ test("même version partout", () => {
   assert.equal(JSON.parse(read("src-tauri/tauri.conf.json")).version, version);
   assert.ok(read("src-tauri/Cargo.toml").includes(`\nversion = "${version}"`));
   assert.ok(read("src/app.js").includes(`const VERSION = "${version}"`));
-  assert.ok(read("src/index.html").includes(`MZE Calendar v${version}`));
+  assert.ok(read("src/index.html").includes(`Meridian v${version}`));
 });
 
 test("HTML : un seul point d'entrée, aucun style en ligne, aucun DSN", () => {
@@ -34,4 +34,15 @@ test("appareil photo : demandé seulement par le scan, jamais à l'ouverture", (
   assert.doesNotMatch(app, /^import .*qr-scan/m);
   assert.equal(app.match(/scanCamera\(/g).length, 1);
   assert.match(app, /data-scan\]"\)\) \{\s+btn\.addEventListener\("click"/);
+});
+
+test("nom : l'ancien ne s'affiche plus nulle part", () => {
+  for (const f of ["src/index.html", "src/app.js", "src/transfer.js", "src/diagnostics.js", "src/ics-export.js", "web/privacy.html", "web/manifest.webmanifest", "scripts/build-web.mjs", "src-tauri/tauri.conf.json"]) {
+    assert.doesNotMatch(read(f), /MZE Calendar/, f);
+  }
+  const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
+  assert.equal(conf.productName, "Meridian");
+  assert.equal(conf.identifier, "io.github.zmze974.meridian");
+  // Code de mise à jour du .msi de MZE Calendar : le changer installerait Meridian en double.
+  assert.equal(conf.bundle.windows.wix.upgradeCode, "7293f654-ab9e-5806-875b-ee69d0ec21d7");
 });

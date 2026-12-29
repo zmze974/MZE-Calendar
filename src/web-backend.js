@@ -7,6 +7,7 @@ import { beforeSend, envelope, parseDsn } from "./diagnostics.js";
 import { OPTIONAL_TABS, cleanPeriod, cleanPeriodHours, isFileUrl } from "./transfer.js";
 
 // GitHub Pages partage le même stockage entre tous les sites d'un compte : nom explicite.
+// Nom d'origine : le changer ferait perdre les données déjà enregistrées.
 const DB_NAME = "mze-calendar";
 const STORE = "data";
 const TIMEOUT_MS = 20_000;
@@ -158,8 +159,8 @@ const commands = {
   save_homework: ({ items }) => write("homework", items),
   load_absences: () => read("absences", []),
   save_absences: ({ items }) => write("absences", items),
-  export_ics: ({ content }) => saveFile("mze-calendar.ics", "text/calendar", content),
-  export_backup: ({ content }) => saveFile(`mze-calendar-${localIso(new Date()).slice(0, 10)}.json`, "application/json", content),
+  export_ics: ({ content }) => saveFile("meridian.ics", "text/calendar", content),
+  export_backup: ({ content }) => saveFile(`meridian-${localIso(new Date()).slice(0, 10)}.json`, "application/json", content),
   open_link: async ({ url }) => {
     if (!/^https?:\/\//i.test(url)) throw "lien non autorisé";
     window.open(url, "_blank", "noopener,noreferrer");

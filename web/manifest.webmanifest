@@ -1,6 +1,6 @@
 {
-  "name": "MZE Calendar",
-  "short_name": "MZE Calendar",
+  "name": "Meridian",
+  "short_name": "Meridian",
   "description": "Ton emploi du temps, tes devoirs et tes absences, même hors ligne. Sans compte ni pub.",
   "lang": "fr",
   "start_url": "./",

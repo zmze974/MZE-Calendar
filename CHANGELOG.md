@@ -1,9 +1,23 @@
 # Changelog
 
-Toutes les évolutions notables de MZE Calendar sont listées ici.
+Toutes les évolutions notables de Meridian (anciennement MZE Calendar) sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## [Non publié] — 0.9.0-beta.3
+## 1.0.0
+
+Première version stable. **MZE Calendar s'appelle maintenant Meridian**, comme les méridiens qui fixent les fuseaux horaires.
+
+### Changé
+- Nouveau nom dans l'application, le site et les fichiers. Nouvel identifiant : `io.github.zmze974.meridian`.
+- Windows : le `.msi` remplace MZE Calendar, et les agendas, devoirs, absences et réglages sont repris au premier lancement.
+- Android : Meridian s'installe à côté de MZE Calendar. Pour garder ses données : exporter depuis l'ancienne application, puis importer dans Meridian.
+- Sauvegardes : `meridian-auto-backup.json` et `meridian-AAAA-MM-JJ.json`. Les anciens fichiers `mze-calendar-*.json` restent importables.
+- Partage de devoirs : liens `meridian://`. Les anciens liens `mzecal://` fonctionnent toujours.
+
+### Publication
+- Android : `.aab` pour Google Play en plus de l'`.apk`, compatible avec les pages mémoire de 16 Ko. Une version ne peut plus être publiée sans la clé de signature définitive.
+
+## 0.9.0-beta.3 (non publiée)
 
 ### Nouveau
 - Absences : seuils calculés par semestre (Semestre 1, Semestre 2 ou période personnalisée), avec les heures restantes. Le volume annuel saisi dans la beta.2 n'est pas repris.

@@ -4,6 +4,7 @@
 // un UID stable et une date de modification. Réimporter le fichier met donc à jour
 // les événements au lieu de les dupliquer, dans les agendas qui respectent l'UID.
 
+// Nom d'origine : le changer ferait apparaître en double les cours déjà importés ailleurs.
 const DOMAIN = "mze-calendar";
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -32,8 +33,8 @@ function fold(line) {
  *   Pour `allDay`, `end` est le dernier jour inclus.
  */
 export function buildIcs(events, now = new Date()) {
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//MZE Calendar//FR", "CALSCALE:GREGORIAN",
-                 "METHOD:PUBLISH", "X-WR-CALNAME:MZE Calendar"];
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Meridian//FR", "CALSCALE:GREGORIAN",
+                 "METHOD:PUBLISH", "X-WR-CALNAME:Meridian"];
   for (const ev of events) {
     lines.push("BEGIN:VEVENT", `UID:${ev.id}@${DOMAIN}`, `DTSTAMP:${utc(now)}`);
     if (ev.updatedAt) lines.push(`LAST-MODIFIED:${utc(ev.updatedAt)}`);

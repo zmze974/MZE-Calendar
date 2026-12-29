@@ -1,0 +1,108 @@
+name: Build Android
+
+# Compile l'APK (installation directe) et l'AAB (Google Play), sans rien publier.
+# Avec les secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD et ANDROID_KEY_ALIAS,
+# les fichiers sont signés. Sinon ils portent « NON-SIGNE » : à signer avant tout usage.
+# Appelé aussi par release.yml.
+on:
+  push:
+    branches: [main, "beta/**"]
+    paths-ignore: ["**.md", "docs/**"]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: 17 }
+      # Le SDK et le NDK Android sont préinstallés sur les runners Ubuntu de GitHub.
+      - name: Configurer le SDK / NDK Android
+        run: |
+          set -euo pipefail
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "$ANDROID_NDK_LATEST_HOME" ]; then
+            NDK="$ANDROID_NDK_LATEST_HOME"
+          else
+            SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+            yes | "$SDKM" --licenses > /dev/null || true
+            "$SDKM" --install "ndk;27.2.12479018"
+            NDK="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          echo "NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "NDK utilisé : $NDK"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - uses: swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+
+      - run: npm ci
+      - name: Générer le projet Android
+        run: |
+          npx tauri android init --ci
+          # Icônes du dépôt (icône adaptative plein cadre, fond bleu) : ne pas régénérer ici.
+          cp -r src-tauri/icons/android/. src-tauri/gen/android/app/src/main/res/
+          ls src-tauri/gen/android/app/src/main/res/mipmap-anydpi-v26/
+      - name: Garder les données sur l'appareil (pas de sauvegarde Google)
+        run: node scripts/android-privacy.mjs
+      - name: Vérifier la permission INTERNET
+        run: |
+          set -euo pipefail
+          M=src-tauri/gen/android/app/src/main/AndroidManifest.xml
+          if ! grep -q 'android.permission.INTERNET' "$M"; then
+            sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET" />\n    <application#' "$M"
+            echo "Permission INTERNET ajoutée."
+          fi
+          grep -n 'uses-permission' "$M"
+      - name: Build APK et AAB
+        run: npx tauri android build --apk --aab --target aarch64 armv7
+        env:
+          SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
+
+      - name: Signer
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          VERSION=$(node -p "require('./package.json').version")
+          OUTPUTS=src-tauri/gen/android/app/build/outputs
+          APK=$(find $OUTPUTS/apk -name '*-release-unsigned.apk' | head -1)
+          AAB=$(find $OUTPUTS/bundle -name '*-release.aab' | head -1)
+          test -s "$APK" && test -s "$AAB"
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package|targetSdk|uses-permission|application-label:"
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::Aucune clé de signature dans les secrets : fichiers NON SIGNÉS."
+            cp "$APK" "out/Meridian-v$VERSION-NON-SIGNE.apk"
+            cp "$AAB" "out/Meridian-v$VERSION-NON-SIGNE.aab"
+            exit 0
+          fi
+          KEY="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$KEY"' EXIT
+          echo "$KEYSTORE_B64" | base64 -d > "$KEY"
+          "$BT/zipalign" -f -P 16 4 "$APK" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" sign --ks "$KEY" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD --out "out/Meridian-v$VERSION.apk" "$RUNNER_TEMP/aligned.apk"
+          "$BT/apksigner" verify "out/Meridian-v$VERSION.apk"
+          jarsigner -keystore "$KEY" -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD \
+            -sigalg SHA256withRSA -digestalg SHA-256 -signedjar "out/Meridian-v$VERSION.aab" "$AAB" "$KEY_ALIAS" > /dev/null
+          jarsigner -verify "out/Meridian-v$VERSION.aab" | grep -q "jar verified"
+          rm -f out/*.idsig
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Meridian-Android
+          if-no-files-found: error
+          retention-days: 30
+          path: out/*

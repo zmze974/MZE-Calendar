@@ -1,6 +1,10 @@
 // Hors-ligne. scripts/build-web.mjs remplace la version et la liste des fichiers.
 // Les adresses sont relatives : le site fonctionne dans un sous-dossier (GitHub Pages).
-const PREFIX = "mze-calendar-";
+// L'adresse fait partie du nom : l'ancien et le nouveau site ne se vident pas l'un l'autre.
+const { pathname } = new URL(self.registration.scope);
+const PREFIX = `meridian-${pathname}-`;
+const OLD_PREFIX = "mze-calendar-"; // ancien nom, utilisé seulement sous /MZE-Calendar/
+const isOld = (k) => (k.startsWith(PREFIX) && k !== CACHE) || (pathname === "/MZE-Calendar/" && k.startsWith(OLD_PREFIX));
 const CACHE = `${PREFIX}__VERSION__`;
 const FILES = __FILES__;
 
@@ -12,7 +16,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   // Les autres sites du même compte GitHub partagent ce stockage : ne toucher qu'au nôtre.
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter(isOld).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 

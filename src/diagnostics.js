@@ -43,7 +43,7 @@ export function makeEvent(error, { version, system, edition }) {
     timestamp: Math.floor(Date.now() / 1000),
     platform: "javascript",
     level: "error",
-    release: `mze-calendar@${version}`,
+    release: `meridian@${version}`,
     tags: { system, edition },
     exception: { values: [{ type: /^\w{1,40}$/.test(name) ? name : "Error", value: scrub(error?.message), stacktrace: { frames: parseStack(error?.stack) } }] },
   };
@@ -57,7 +57,7 @@ const plain = (s) => String(s).normalize("NFD").replace(/\p{Diacritic}/gu, "").t
  */
 export function beforeSend(event, personal = []) {
   const text = plain(JSON.stringify(event));
-  if (/:\/\/|\.ics|webcal|mzecal|\bade\b|@(?!\d)/.test(text.replace(/mze-calendar@/, ""))) return null;
+  if (/:\/\/|\.ics|webcal|mzecal|\bade\b|@(?!\d)/.test(text.replace(/meridian@/, ""))) return null;
   const message = plain(event.exception.values[0].value);
   for (const p of personal) {
     const word = plain(p ?? "").trim();
@@ -74,7 +74,7 @@ export function parseDsn(dsn) {
 
 /** Format d'envoi de Sentry. `infer_ip` : demande de ne pas enregistrer l'adresse IP. */
 export function envelope(event) {
-  const body = JSON.stringify({ ...event, sdk: { name: "mze.calendar", version: "1", settings: { infer_ip: "never" } } });
+  const body = JSON.stringify({ ...event, sdk: { name: "meridian", version: "1", settings: { infer_ip: "never" } } });
   return `${JSON.stringify({ event_id: event.event_id })}\n{"type":"event"}\n${body}\n`;
 }
 
@@ -82,7 +82,7 @@ export function envelope(event) {
 export function reportText({ version, edition, system, screen, language, timeZone, settings, counts, sync, errors }) {
   const yes = (v) => (v ? "oui" : "non");
   return [
-    `MZE Calendar ${version} (${edition}, ${system})`,
+    `Meridian ${version} (${edition}, ${system})`,
     `Écran : ${screen} · Langue : ${language} · Fuseau : ${timeZone}`,
     `Agendas : ${counts.calendars} · Cours : ${counts.courses} · Devoirs : ${counts.homework} · Absences : ${counts.absences}`,
     `Réglages : horaires corrigés ${yes(settings.fixTimes)}, fuseau ${settings.timezone}, bas débit ${yes(settings.lowData)}, thème ${settings.theme}`,

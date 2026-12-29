@@ -1,10 +1,12 @@
-// Partage de devoirs (code texte, QR, lien mzecal://) et sauvegarde .json.
+// Partage de devoirs (code texte, QR, lien meridian://) et sauvegarde .json.
 // Tout ce qui est importé est reconstruit champ par champ : rien d'inconnu ne passe.
 // Sans accès au DOM (testé avec `npm test`).
 
 import { parseDay } from "./quick-add.js";
 
-export const LINK_PREFIX = "mzecal://homework?d=";
+export const LINK_PREFIX = "meridian://homework?d=";
+/** « mze-calendar » : ancien nom de l'application, ses sauvegardes restent importables. */
+const BACKUP_APPS = ["meridian", "mze-calendar"];
 export const MAX_SHARED = 100;
 export const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 export const MAX_CODE = 40_000;
@@ -56,15 +58,15 @@ export const encodeHomework = (items) =>
 /** Accepte le code seul ou le lien complet. Lève une erreur lisible si le contenu est invalide. */
 export function decodeHomework(input) {
   let code = String(input ?? "").trim();
-  const link = /mzecal:\/\/homework\/?\?d=([^\s&#]*)/i.exec(code);
+  const link = /(?:meridian|mzecal):\/\/homework\/?\?d=([^\s&#]*)/i.exec(code);
   if (link) code = link[1];
   code = code.replace(/\s+/g, "");
   if (!code) throw new Error("Colle d'abord un code.");
-  if (code.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(code)) throw new Error("Ce code n'est pas un partage MZE Calendar.");
+  if (code.length > MAX_CODE || !/^[A-Za-z0-9_-]+$/.test(code)) throw new Error("Ce code n'est pas un partage Meridian.");
   let data;
   try { data = JSON.parse(fromBase64Url(code)); }
   catch { throw new Error("Code incomplet ou abîmé : recopie-le en entier."); }
-  if (!Array.isArray(data) || !Array.isArray(data[1])) throw new Error("Ce code n'est pas un partage MZE Calendar.");
+  if (!Array.isArray(data) || !Array.isArray(data[1])) throw new Error("Ce code n'est pas un partage Meridian.");
   if (data[0] !== 1) throw new Error("Ce code vient d'une version plus récente : mets l'application à jour.");
   if (!data[1].length || data[1].length > MAX_SHARED) throw new Error("Ce code ne contient pas de devoir valide.");
   return data[1].map((row) => {
@@ -80,7 +82,7 @@ export function decodeHomework(input) {
 // ---------- Sauvegarde ----------
 
 export function makeBackup({ settings, homework, absences }, now = new Date()) {
-  return JSON.stringify({ app: "mze-calendar", type: "backup", version: 1, exportedAt: now.toISOString(), settings, homework, absences }, null, 2);
+  return JSON.stringify({ app: BACKUP_APPS[0], type: "backup", version: 1, exportedAt: now.toISOString(), settings, homework, absences }, null, 2);
 }
 
 const sameUrl = (u) => u.trim().replace(/^webcal:/i, "https:");
@@ -132,7 +134,7 @@ function readPreferences(s) {
 export function readBackup(text, { files = false } = {}) {
   let data;
   try { data = JSON.parse(text); } catch { throw new Error("Ce fichier n'est pas un .json lisible."); }
-  if (!isObject(data) || data.app !== "mze-calendar" || data.type !== "backup") throw new Error("Ce fichier n'est pas une sauvegarde MZE Calendar.");
+  if (!isObject(data) || !BACKUP_APPS.includes(data.app) || data.type !== "backup") throw new Error("Ce fichier n'est pas une sauvegarde Meridian.");
   if (data.version !== 1) throw new Error("Cette sauvegarde vient d'une version plus récente : mets l'application à jour.");
   let ignored = 0;
   const list = (value, max, read) => {

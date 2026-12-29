@@ -22,7 +22,7 @@ const head = `<meta charset="utf-8">
   <meta name="theme-color" content="#090A0C">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="MZE Calendar">
+  <meta name="apple-mobile-web-app-title" content="Meridian">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">`;
 const index = join(out, "index.html");

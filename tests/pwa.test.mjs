@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const web = new URL("../web/", import.meta.url);
-const SITE = "https://zmze974.github.io/MZE-Calendar/";
+const SITE = "https://zmze974.github.io/Meridian/";
 const manifest = JSON.parse(readFileSync(new URL("manifest.webmanifest", web), "utf8"));
 
 test("manifeste : tout reste dans le sous-dossier GitHub Pages", () => {

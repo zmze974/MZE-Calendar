@@ -1,4 +1,4 @@
-//! MZE Calendar — backend Tauri.
+//! Meridian — backend Tauri.
 //!
 //! Commandes exposées au frontend :
 //! - `load_settings()` / `save_settings(settings)`
@@ -41,9 +41,11 @@ const CRASH_FILE: &str = "crash.json";
 /// Onglets déplaçables de la barre du bas (mobile) : 2 au plus, entre Emploi du temps et Réglages.
 const OPTIONAL_TABS: [&str; 3] = ["homework", "absences", "campus"];
 const MAX_OPTIONAL_TABS: usize = 2;
-const AUTO_BACKUP_FILE: &str = "mze-calendar-auto-backup.json";
+const AUTO_BACKUP_FILE: &str = "meridian-auto-backup.json";
 #[cfg(not(target_os = "android"))]
-const AUTO_BACKUP_OLD_FILE: &str = "mze-calendar-auto-backup-ancien.json";
+const AUTO_BACKUP_OLD_FILE: &str = "meridian-auto-backup-ancien.json";
+#[cfg(desktop)]
+const OLD_IDENTIFIER: &str = "fr.mze.calendar";
 const MAX_PERIOD_HOURS: u32 = 3000;
 /// Identifiant de l'agenda créé à l'onboarding (et lors de la migration v0.0.x).
 const MAIN_ID: &str = "main";
@@ -52,7 +54,7 @@ const DEFAULT_COLOR: &str = "#0A84FF";
 const MAX_ICS_BYTES: usize = 20 * 1024 * 1024;
 /// Les serveurs ADE peuvent être lents à générer plusieurs mois de cours.
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
-const USER_AGENT: &str = concat!("MZE-Calendar/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("Meridian/", env!("CARGO_PKG_VERSION"));
 
 /// Certificats intermédiaires GÉANT (HARICA) utilisés par la plupart des
 /// universités françaises. Beaucoup de serveurs ADE oublient de les envoyer
@@ -503,12 +505,12 @@ fn save_absences(app: AppHandle, items: Vec<Absence>) -> Result<(), String> {
 
 #[tauri::command]
 async fn export_ics(app: AppHandle, content: String) -> Result<Option<&'static str>, String> {
-    save_as(&app, "mze-calendar.ics", "Calendrier", "ics", &content)
+    save_as(&app, "meridian.ics", "Calendrier", "ics", &content)
 }
 
 #[tauri::command]
 async fn export_backup(app: AppHandle, content: String) -> Result<Option<&'static str>, String> {
-    let name = format!("mze-calendar-{}.json", Local::now().format("%Y-%m-%d"));
+    let name = format!("meridian-{}.json", Local::now().format("%Y-%m-%d"));
     save_as(&app, &name, "Sauvegarde", "json", &content)
 }
 
@@ -542,6 +544,22 @@ fn replace_backup(dir: &std::path::Path, content: &str, first: bool) -> Result<(
         fs::rename(&path, dir.join(AUTO_BACKUP_OLD_FILE)).map_err(failed)?;
     }
     fs::rename(&tmp, &path).map_err(failed)
+}
+
+/// L'application s'appelait « MZE Calendar » : au premier lancement, reprend ses données.
+/// Déplacées et non copiées, pour que « Réinitialiser mes données » efface vraiment tout.
+#[cfg(desktop)]
+fn adopt_old_data(old: &std::path::Path, new: &std::path::Path) {
+    let _guard = lock_store();
+    if new.join(SETTINGS_FILE).exists() || !old.join(SETTINGS_FILE).exists() || fs::create_dir_all(new).is_err() {
+        return;
+    }
+    // Les réglages en dernier : après une coupure, la reprise recommence.
+    for name in [CACHE_FILE, HOMEWORK_FILE, ABSENCES_FILE, SETTINGS_FILE] {
+        if old.join(name).exists() && fs::rename(old.join(name), new.join(name)).is_err() {
+            return;
+        }
+    }
 }
 
 /// Troisième appui sur Retour : met l'application en arrière-plan, comme Android le fait lui-même.
@@ -647,6 +665,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             crash::watch_panics(app.handle());
+            #[cfg(desktop)]
+            if let Ok(dir) = app.path().app_data_dir() {
+                adopt_old_data(&dir.with_file_name(OLD_IDENTIFIER), &dir);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -669,7 +691,7 @@ pub fn run() {
             reset_data
         ])
         .run(tauri::generate_context!())
-        .expect("erreur au lancement de MZE Calendar");
+        .expect("erreur au lancement de Meridian");
 }
 
 #[cfg(test)]
@@ -722,7 +744,7 @@ mod tests {
 
     #[test]
     fn auto_backup_keeps_one_file_and_the_previous_install() {
-        let dir = std::env::temp_dir().join(format!("mze-auto-backup-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("meridian-auto-backup-{}", std::process::id()));
         let read = |name: &str| fs::read_to_string(dir.join(name)).ok();
         replace_backup(&dir, "ancien", true).unwrap();
         replace_backup(&dir, "nouveau", true).unwrap(); // réinstallation
@@ -731,6 +753,23 @@ mod tests {
         assert_eq!(read(AUTO_BACKUP_OLD_FILE).as_deref(), Some("ancien"));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn adopts_data_from_the_old_name_once() {
+        let root = std::env::temp_dir().join(format!("meridian-adopt-{}", std::process::id()));
+        let (old, new) = (root.join(OLD_IDENTIFIER), root.join("io.github.zmze974.meridian"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join(SETTINGS_FILE), "reglages").unwrap();
+        fs::write(old.join(ABSENCES_FILE), "absences").unwrap();
+        adopt_old_data(&old, &new);
+        assert_eq!(fs::read_to_string(new.join(SETTINGS_FILE)).unwrap(), "reglages");
+        assert_eq!(fs::read_to_string(new.join(ABSENCES_FILE)).unwrap(), "absences");
+        assert_eq!(fs::read_dir(&old).unwrap().count(), 0);
+        fs::write(old.join(SETTINGS_FILE), "autre").unwrap(); // Meridian a déjà ses données : on n'y touche pas
+        adopt_old_data(&old, &new);
+        assert_eq!(fs::read_to_string(new.join(SETTINGS_FILE)).unwrap(), "reglages");
+        fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
@@ -795,12 +834,12 @@ mod tests {
 
 #[cfg(test)]
 mod network_tests {
-    /// Test réseau réel : `MZE_TEST_ICS_URL=https://… cargo test -- --ignored`
+    /// Test réseau réel : `MERIDIAN_TEST_ICS_URL=https://… cargo test -- --ignored`
     /// (aucun lien personnel dans le dépôt)
     #[tokio::test]
     #[ignore]
     async fn downloads_univ_reunion_ade() {
-        let url = std::env::var("MZE_TEST_ICS_URL").expect("définir MZE_TEST_ICS_URL");
+        let url = std::env::var("MERIDIAN_TEST_ICS_URL").expect("définir MERIDIAN_TEST_ICS_URL");
         let body = super::download_ics(&url, |_, _| {}).await.expect("téléchargement");
         let courses = super::ics_parser::parse_calendar(&body).expect("parsing");
         println!("{} cours ; premier : {:?}", courses.len(), courses.first().map(|c| (&c.subject, &c.location, &c.details, c.start)));

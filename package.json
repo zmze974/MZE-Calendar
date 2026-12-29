@@ -1,7 +1,7 @@
 {
-  "name": "mze-calendar",
+  "name": "meridian",
   "private": true,
-  "version": "0.9.0-beta.3",
+  "version": "1.0.0",
   "description": "Client d'emploi du temps universitaire (.ics / ADE) open source, rapide et hors-ligne.",
   "license": "MIT",
   "scripts": {
@@ -13,7 +13,7 @@
     "icons": "tauri icon app-icon.png",
     "android:init": "tauri android init && node scripts/android-privacy.mjs",
     "android:dev": "tauri android dev",
-    "android:build": "tauri android build --apk"
+    "android:build": "tauri android build --apk --aab"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2"

@@ -1,9 +1,9 @@
 <div align="center">
-  <img src="logo.png" width="120" alt="Logo MZE Calendar">
+  <img src="logo.png" width="120" alt="Logo Meridian">
 
 # Charte graphique
 
-**MZE Calendar** — un paille-en-queue blanc sur dégradé bleu, clin d'œil à La Réunion.
+**Meridian** — un paille-en-queue blanc sur dégradé bleu, clin d'œil à La Réunion.
 </div>
 
 ## Palette
