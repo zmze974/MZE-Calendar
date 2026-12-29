@@ -19,6 +19,9 @@ export const OPTIONAL_TABS = ["homework", "absences", "campus"];
 export const FILE_URL = "local:";
 export const isFileUrl = (url) => typeof url === "string" && url.startsWith(FILE_URL) && url.length > FILE_URL.length;
 
+/** Version web : le navigateur a refusé la lecture du lien (CORS). */
+export const WEB_BLOCKED = "Ton établissement empêche les sites web de lire cet agenda. Les liens directs ADE fonctionnent uniquement dans les applications Android (.apk) et Windows (.msi). Ici, télécharge le fichier .ics de ton agenda, puis importe-le.";
+
 /** Volumes horaires saisis à la main : « 2026-1 » (année, semestre) ou « custom » → heures. */
 export const MAX_PERIOD_HOURS = 3000;
 export const validPeriodHours = (n) => Number.isInteger(n) && n >= 1 && n <= MAX_PERIOD_HOURS;
@@ -27,7 +30,9 @@ export const cleanPeriodHours = (v) => Object.fromEntries(Object.entries(isObjec
 /** Période choisie à la main, bornes comprises, ou null. */
 export const cleanPeriod = (v) => (isObject(v) && parseDay(v.from) && parseDay(v.to) && v.from <= v.to ? { from: v.from, to: v.to } : null);
 
-const LIMITS = { calendars: 50, homework: 5000, absences: 20_000 };
+const LIMITS = { calendars: 50, homework: 5000, absences: 20_000, courses: 20_000 };
+/** Place des cours dans une sauvegarde : au-delà, les anciennes versions refuseraient le fichier entier. */
+const MAX_SCHEDULE_BYTES = 6 * 1024 * 1024;
 
 /** Texte sans caractères de contrôle ni d'inversion d'écriture ; null si ce n'en est pas un. */
 function cleanText(value, max, { multiline = false } = {}) {
@@ -82,8 +87,26 @@ export function decodeHomework(input) {
 
 // ---------- Sauvegarde ----------
 
-export function makeBackup({ settings, homework, absences }, now = new Date()) {
-  return JSON.stringify({ app: BACKUP_APPS[0], type: "backup", version: 1, exportedAt: now.toISOString(), settings, homework, absences }, null, 2);
+/** Derniers cours connus de chaque agenda : la sauvegarde s'ouvre même sans réseau, ou si l'établissement bloque les sites web. */
+function scheduleText(settings, cache) {
+  const parts = [];
+  let left = MAX_SCHEDULE_BYTES;
+  for (const { id } of settings.calendars) {
+    const entry = cache?.calendars?.[id];
+    if (!entry?.courses?.length) continue;
+    const part = `${JSON.stringify(id)}: ${JSON.stringify({ fetchedAt: entry.fetchedAt, courses: entry.courses })}`;
+    const size = new TextEncoder().encode(part).length;
+    if (size > left) continue;
+    left -= size;
+    parts.push(part);
+  }
+  return `{${parts.join(",")}}`;
+}
+
+/** `schedule` s'ajoute au format 1 : les versions précédentes l'ignorent et lisent le reste. */
+export function makeBackup({ settings, homework, absences, cache }, now = new Date()) {
+  const text = JSON.stringify({ app: BACKUP_APPS[0], type: "backup", version: 1, exportedAt: now.toISOString(), settings, homework, absences }, null, 2);
+  return `${text.slice(0, -2)},\n  "schedule": ${scheduleText(settings, cache)}\n}`; // sans retour à la ligne : 3 fois plus court
 }
 
 const plainUrl = (u) => u.trim().replace(/^webcal:/i, "https:");
@@ -121,6 +144,36 @@ function readAbsence(r) {
     start, end, status: r.status, reason: cleanText(r.reason, 200) ?? "", updatedAt: cleanInstant(r.updatedAt) ?? start };
 }
 
+/** Date gardée telle qu'écrite : son décalage horaire fait partie de l'identité du cours. */
+const cleanDate = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/.test(v) && !Number.isNaN(Date.parse(v)) ? v : null);
+
+function readCourse(c) {
+  if (!isObject(c)) return null;
+  const uid = need(cleanText(c.uid, 1000)), subject = need(cleanText(c.subject, 1000));
+  const start = cleanDate(c.start), end = cleanDate(c.end);
+  if (!uid || !subject || !start || !end || Date.parse(end) < Date.parse(start)) return null;
+  const slot = (x) => Array.isArray(x) && x.length === 2 && x.every((m) => Number.isInteger(m) && m >= 0 && m <= 1440) && x[0] < x[1];
+  return { uid, subject, courseType: need(cleanText(c.courseType, 40)), location: need(cleanText(c.location, 1000)),
+    details: (Array.isArray(c.details) ? c.details : []).slice(0, 100).map((d) => cleanText(d, 2000)).filter(Boolean),
+    start, end, allDay: c.allDay === true, floating: c.floating === true,
+    slots: (Array.isArray(c.slots) ? c.slots : []).filter(slot).slice(0, 20).map(([a, b]) => [a, b]) };
+}
+
+/** Cours enregistrés : identifiant d'agenda → { fetchedAt, courses }. Absent des anciennes sauvegardes. */
+function readSchedule(value, calendars, ignore) {
+  const out = new Map();
+  if (!isObject(value)) return out;
+  for (const { id } of calendars) {
+    const entry = Object.hasOwn(value, id) ? value[id] : null;
+    if (!isObject(entry) || !Array.isArray(entry.courses) || entry.courses.length > LIMITS.courses || !cleanDate(entry.fetchedAt)) continue;
+    const courses = entry.courses.map(readCourse).filter((c) => c || ignore());
+    if (!courses.length) continue;
+    // Une date future empêcherait toute mise à jour.
+    out.set(id, { fetchedAt: Date.parse(entry.fetchedAt) > Date.now() ? new Date().toISOString() : entry.fetchedAt, courses });
+  }
+  return out;
+}
+
 function readPreferences(s) {
   const out = {};
   if (["dark", "light"].includes(s.theme)) out.theme = s.theme;
@@ -151,9 +204,11 @@ export function readBackup(text, { files = false } = {}) {
     });
   };
   const settings = isObject(data.settings) ? data.settings : {};
+  const calendars = list(settings.calendars, LIMITS.calendars, (c) => readCalendar(c, files));
   return {
     exportedAt: cleanInstant(data.exportedAt),
-    calendars: list(settings.calendars, LIMITS.calendars, (c) => readCalendar(c, files)),
+    calendars,
+    schedule: readSchedule(data.schedule, calendars, () => { ignored++; return false; }),
     preferences: readPreferences(settings),
     homework: list(data.homework, LIMITS.homework, readHomework),
     absences: list(data.absences, LIMITS.absences, readAbsence),
@@ -194,6 +249,15 @@ export function mergeBackup(local, backup, { newId, homeworkKey, preferences = f
   }
   const move = (id) => ids.get(id) ?? id;
 
+  // Cours enregistrés : seulement s'ils sont plus récents que ceux d'ici.
+  const restored = {};
+  for (const [from, { fetchedAt, courses }] of backup.schedule ?? []) {
+    const id = move(from), mine = local.cache?.calendars?.[id];
+    if (mine && Date.parse(mine.fetchedAt) >= Date.parse(fetchedAt)) continue;
+    const { url } = calendars.find((c) => c.id === id);
+    restored[id] = { fetchedAt, sourceUrl: url, courses, ...(isFileUrl(url) ? {} : { fromBackup: true }) };
+  }
+
   const incomingHomework = backup.homework.map((h) => ({ ...h, calendarId: h.calendarId && move(h.calendarId) }));
   const known = new Set(local.homework.map(homeworkKey));
   const homework = mergeById(local.homework, incomingHomework, (h) => known.has(homeworkKey(h)));
@@ -207,8 +271,8 @@ export function mergeBackup(local, backup, { newId, homeworkKey, preferences = f
 
   return {
     settings: { ...local.settings, ...(preferences ? backup.preferences : {}), calendars },
-    homework: homework.list, absences: absences.list,
-    stats: { calendars: addedCalendars, homework: homework.added, homeworkUpdated: homework.updated,
+    homework: homework.list, absences: absences.list, restored,
+    stats: { courses: Object.values(restored).reduce((n, e) => n + e.courses.length, 0), calendars: addedCalendars, homework: homework.added, homeworkUpdated: homework.updated,
       absences: absences.added, absencesUpdated: absences.updated },
   };
 }

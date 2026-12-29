@@ -5,7 +5,7 @@ import { parseCalendar, localIso } from "./ics-parser.js";
 import { SENTRY_DSN } from "./config.js";
 import { mergeList, mergeSettings } from "./merge.js";
 import { beforeSend, envelope, parseDsn } from "./diagnostics.js";
-import { OPTIONAL_TABS, cleanPeriod, cleanPeriodHours, isFileUrl } from "./transfer.js";
+import { OPTIONAL_TABS, cleanPeriod, cleanPeriodHours, isFileUrl, WEB_BLOCKED } from "./transfer.js";
 
 // GitHub Pages partage le même stockage entre tous les sites d'un compte : nom explicite.
 // Nom d'origine : le changer ferait perdre les données déjà enregistrées.
@@ -96,8 +96,6 @@ function decode(bytes) {
   catch { return new TextDecoder("latin1").decode(bytes); }
 }
 
-const BLOCKED = "Ton établissement ne permet pas à un site web de lire cet agenda. Télécharge le fichier .ics, puis touche « Importer un fichier .ics ».";
-
 async function download(id, url) {
   const abort = new AbortController();
   let timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
@@ -128,7 +126,7 @@ async function download(id, url) {
     if (typeof err === "string") throw err;
     if (abort.signal.aborted) throw "Serveur trop lent : pas de réponse après 20 secondes.";
     // Le navigateur ne dit pas si c'est un blocage du serveur (CORS) ou le réseau.
-    throw navigator.onLine ? BLOCKED : "Pas de connexion internet.";
+    throw navigator.onLine ? WEB_BLOCKED : "Pas de connexion internet.";
   } finally { clearTimeout(timer); clearTimeout(totalTimer); }
 }
 
@@ -176,6 +174,8 @@ const commands = {
     return store(id, target, await download(id, target));
   },
   import_ics: ({ id, url, bytes }) => store(id, url, bytes),
+  /** Cours venus d'une sauvegarde, déjà vérifiés par `readBackup`. */
+  restore_cache: async ({ entries }) => { await updateCache((calendars) => Object.assign(calendars, entries)); changed(); },
   load_homework: () => read("homework", []),
   save_homework: ({ items, base }) => save("homework", items, base, mergeList),
   load_absences: () => read("absences", []),

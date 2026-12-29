@@ -102,6 +102,12 @@ export async function mockInvoke(cmd, args = {}) {
       write(KEYS.cache, cache);
       return entry;
     }
+    case "restore_cache": {
+      const cache = read(KEYS.cache, { calendars: {} });
+      Object.assign(cache.calendars, args.entries);
+      write(KEYS.cache, cache);
+      return null;
+    }
     case "import_ics": throw "Import indisponible dans la démonstration.";
     case "crash_reports_available": return true;
     case "take_crash": return null;

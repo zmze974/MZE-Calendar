@@ -2,7 +2,7 @@
 //!
 //! Commandes exposées au frontend :
 //! - `load_settings()` / `save_settings(settings)`
-//! - `load_cached_schedule()` / `sync_calendar(id, url)` (événement `sync-progress`)
+//! - `load_cached_schedule()` / `restore_cache(entries)` (cours venus d'une sauvegarde) / `sync_calendar(id, url)` (événement `sync-progress`)
 //! - `set_aside_damaged()` : repart sans un fichier illisible
 //! - `load_homework()` / `save_homework(items)`
 //! - `load_absences()` / `save_absences(items)`
@@ -519,6 +519,15 @@ fn load_cached_schedule(app: AppHandle) -> Result<ScheduleCache, String> {
     read_cache(&app)
 }
 
+/// Cours venus d'une sauvegarde : affichés tout de suite, puis remplacés à la prochaine synchronisation.
+#[tauri::command]
+fn restore_cache(app: AppHandle, entries: BTreeMap<String, CalendarCache>) -> Result<(), String> {
+    let _guard = lock_store();
+    let mut cache = read_cache(&app)?;
+    cache.calendars.extend(entries);
+    write_json(&app, CACHE_FILE, &cache)
+}
+
 #[tauri::command]
 async fn sync_calendar(app: AppHandle, id: String, url: String) -> Result<CalendarCache, String> {
     if id.trim().is_empty() {
@@ -758,6 +767,7 @@ pub fn run() {
             save_settings,
             set_aside_damaged,
             load_cached_schedule,
+            restore_cache,
             sync_calendar,
             load_homework,
             save_homework,
@@ -811,6 +821,16 @@ mod tests {
         let new = format!(r#"{{"calendars":{{"ami":{entry}}}}}"#);
         let new: ScheduleCache = serde_json::from_str::<StoredCache>(&new).unwrap().into();
         assert!(new.calendars.contains_key("ami"));
+    }
+
+    /// Même forme que `readCourse` de transfer.js, avec les champs propres au web.
+    #[test]
+    fn reads_courses_from_a_backup() {
+        let entries = r#"{"main":{"fetchedAt":"2026-12-18T06:00:00.000Z","sourceUrl":"https://x.fr/a","fromBackup":true,"courses":[
+            {"uid":"u","subject":"Réseaux","courseType":null,"location":"B12","details":["G1"],"start":"2026-12-18T08:00:00+04:00",
+             "end":"2026-12-18T10:00:00+04:00","allDay":false,"floating":false,"slots":[[480,590]]}]}}"#;
+        let entries: BTreeMap<String, CalendarCache> = serde_json::from_str(entries).unwrap();
+        assert_eq!(entries["main"].courses[0].slots, vec![[480, 590]]);
     }
 
     #[test]

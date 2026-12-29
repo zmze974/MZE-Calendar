@@ -1,6 +1,6 @@
 [package]
 name = "meridian"
-version = "1.0.1"
+version = "1.0.2"
 description = "Client d'emploi du temps universitaire (.ics / ADE) open source"
 authors = ["Meridian contributors"]
 license = "MIT"

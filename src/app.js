@@ -8,11 +8,11 @@ import { buildIcs, lastDay } from "./ics-export.js";
 import { MAX_MANUAL_HOURS, STATUS, currentSemester, semesters, bySubject, courseHours, durationMs, filterRecords, findRecord, isAbsence, isManual, manualRecord, parseHours, quotas, setRecord, totals } from "./absences.js";
 import { isoDay, parseDay, parseQuick } from "./quick-add.js";
 import { UNDO_MS, takeOut } from "./undo.js";
-import { FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, MAX_PERIOD_HOURS, validPeriodHours, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
+import { WEB_BLOCKED, FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, MAX_PERIOD_HOURS, validPeriodHours, decodeHomework, encodeHomework, isFileUrl, makeBackup, mergeBackup, readBackup } from "./transfer.js";
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, followDay, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-const VERSION = "1.0.1"; // vérifié par tests/version.test.mjs
+const VERSION = "1.0.2"; // vérifié par tests/version.test.mjs
 const PRIVACY_URL = "https://zmze974.github.io/Meridian/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
@@ -47,7 +47,7 @@ const $ = (id) => document.getElementById(id);
 const els = Object.fromEntries([
   "splash", "recovery", "recoveryText", "recoveryDetail", "recoveryRetry", "recoverySkip", "receiveScan", "onboarding", "onboardingForm", "onboardingUrl", "onboardingError", "onboardingSubmit", "helpBtn", "help",
   "app", "viewSchedule", "viewHomework", "viewAbsences", "viewCampus", "viewSettings", "campusName", "campusTitle", "campusView", "settingsTitle",
- "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn",
+ "monthLabel", "dayTitle", "weekDays", "syncStatus", "todayBtn", "webNotice",
   "refreshBtn", "prevWeek", "nextWeek", "dayView", "ptr", "searchInput", "searchCancel", "searchPanel",
   "hwView", "hwCount", "hwTitle", "hwBadge",
   "mirrorTabs", "absAddBtn", "absQuotas", "absSheet", "absForm", "absDay", "absCourses", "absCoursesHint", "absCourseList", "absFree", "absHours", "absFreeSubject", "absSubjects", "absJustified", "absError", "absSave",
@@ -194,6 +194,11 @@ function rebuild() {
   dueMemo = new Map();
 }
 
+/** Agenda dont les cours viennent d'un fichier .ics, même s'il a aussi un lien : rien à télécharger tout seul. */
+const fromFile = (cal) => isFileUrl(cal.url) || isFileUrl(cacheOf(cal.id)?.sourceUrl);
+/** Version web : l'établissement refuse la lecture du lien. */
+const isBlocked = (cal) => isWeb && state.errors.get(cal.id) === WEB_BLOCKED;
+
 /** Date de la plus ancienne synchronisation parmi les agendas visibles. */
 function oldestFetch() {
   let oldest = null;
@@ -222,7 +227,7 @@ function shouldAutoRefresh() {
   if (state.syncing || Date.now() - state.lastAttempt < RETRY_MS) return false;
   const limit = staleLimit();
   return visibleCals().some((cal) => {
-    if (isFileUrl(cal.url)) return false;
+    if (fromFile(cal)) return false;
     const at = cacheOf(cal.id)?.fetchedAt;
     return !at || Date.now() - new Date(at) > limit;
   });
@@ -314,16 +319,18 @@ async function refresh({ manual = false } = {}) {
   if (state.syncing) return;
   // En mode bas débit, on ne télécharge que les agendas affichés.
   const wanted = state.settings.lowData ? visibleCals() : state.settings.calendars;
-  const cals = wanted.filter((c) => !isFileUrl(c.url));
+  const cals = wanted.filter((c) => (manual ? !isFileUrl(c.url) : !fromFile(c)));
   if (!cals.length) {
     if (manual && wanted.length) toast("Agenda importé depuis un fichier : pour le mettre à jour, modifie-le dans Réglages et importe le nouveau fichier.");
     return;
   }
   const failures = await syncCalendars(cals);
+  if (failures.length < cals.length) autoBackup.schedule(); // la sauvegarde contient aussi les cours
   rebuild();
   render();
   if (failures.length) {
-    const [cal, err] = failures[0];
+    const [cal, reason] = failures[0];
+    const err = reason === WEB_BLOCKED && cacheOf(cal.id) ? "Ton établissement bloque la mise à jour sur le web. Tes derniers cours restent affichés." : reason;
     if (manual) toast(cals.length > 1 ? `${cal.name} : ${err}` : err);
     else announce("Synchronisation impossible, emploi du temps hors ligne affiché.");
   } else if (manual) {
@@ -559,8 +566,10 @@ function renderDay() {
     if (!state.settings.calendars.some((c) => c.visible)) {
       msg = "<strong>Tous les agendas sont masqués</strong><span>Réaffiche-les dans les réglages.</span>";
     } else if (!hasCachedData()) {
+      const blocked = visibleCals().find(isBlocked);
       const err = [...state.errors.values()][0];
-      msg = err ? `<strong>Impossible de charger l'emploi du temps</strong><span>${esc(err)}</span>` : "<strong>Aucune donnée pour l'instant</strong>";
+      msg = blocked ? `<strong>Agenda illisible sur le web</strong><span>${esc(WEB_BLOCKED)}</span>${icsButtons(blocked)}`
+        : err ? `<strong>Impossible de charger l'emploi du temps</strong><span>${esc(err)}</span>` : "<strong>Aucune donnée pour l'instant</strong>";
     } else if (hidden) {
       msg = "<strong>Journée terminée</strong><span>Tous les cours d'aujourd'hui sont passés.</span>";
     } else {
@@ -583,6 +592,44 @@ function renderDay() {
   setHtml(view, parts.join(""));
 }
 
+const icsButtons = (cal) => `<div class="ics-actions"><button type="button" class="btn-primary" data-ics-for="${esc(cal.id)}">Importer un fichier .ics</button>
+  <button type="button" class="btn-secondary" data-ics-download="${esc(cal.id)}">Télécharger le .ics</button></div>`;
+
+// ---------- Version web : cours affichés sans synchronisation directe ----------
+
+const NOTICE_KEY = "meridian-web-notice"; // dernier avertissement fermé
+/** Premier agenda visible à signaler : bloqué, ou restauré d'une sauvegarde sans mise à jour depuis. */
+function noticeCal() {
+  if (!isWeb || !hasCachedData()) return null; // sans aucun cours, l'écran vide explique déjà tout
+  const cals = visibleCals().filter((c) => !isFileUrl(c.url));
+  return cals.find((c) => isBlocked(c) && !cacheOf(c.id))
+    ?? cals.find((c) => cacheOf(c.id) && !fromFile(c) && (isBlocked(c) || cacheOf(c.id).fromBackup)) ?? null;
+}
+const noticeId = (cal) => `${cal.id}|${cacheOf(cal.id)?.fetchedAt ?? ""}`;
+
+function renderWebNotice() {
+  if (state.syncing) return; // pas de clignotement pendant l'essai
+  const cal = noticeCal();
+  let closed = null;
+  try { closed = localStorage.getItem(NOTICE_KEY); } catch {}
+  els.webNotice.hidden = !cal || closed === noticeId(cal);
+  if (els.webNotice.hidden) { setHtml(els.webNotice, ""); return; }
+  const entry = cacheOf(cal.id);
+  const lead = multi() ? `« ${cal.name} » : c` : "C";
+  const title = !entry ? `${lead}ours indisponibles sur le web`
+    : `${lead}ours ${entry.fromBackup ? "de ta sauvegarde" : "enregistrés"}, ${fmtSync(new Date(entry.fetchedAt))}`;
+  const why = isBlocked(cal) ? "Mise à jour directe bloquée par ton établissement." : "Pas encore mis à jour en direct.";
+  setHtml(els.webNotice, `<p><strong>${esc(title)}</strong><small>${esc(why)}</small></p>
+    <button type="button" class="text-btn small" data-ics-for="${esc(cal.id)}">Importer un .ics</button>
+    <button type="button" class="icon-btn small" data-notice-close="${esc(noticeId(cal))}" aria-label="Fermer l'avertissement"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`);
+}
+els.webNotice.addEventListener("click", (e) => {
+  const id = e.target.closest("[data-notice-close]")?.dataset.noticeClose;
+  if (!id) return;
+  try { localStorage.setItem(NOTICE_KEY, id); } catch {}
+  els.webNotice.hidden = true;
+});
+
 const ICON_SYNC = '<svg class="spin" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/></svg>';
 /** Échec dû au réseau (serveur injoignable), et non au lien lui-même. */
 const isNetworkError = (msg) => /^(Serveur (trop lent|introuvable|inaccessible)|Erreur réseau|Pas de connexion)/.test(msg ?? "");
@@ -594,6 +641,9 @@ function syncState(cals) {
   if (state.syncing) return { kind: "syncing", text: "Actualisation…", short: "Actualisation…" };
   if (state.offline || (failed.length && failed.length === cals.length && failed.every((c) => isNetworkError(state.errors.get(c.id))))) {
     return { kind: "offline", text: at ? `Hors ligne · données de ${fmtSync(at)}` : "Hors ligne", short: "Hors ligne" };
+  }
+  if (failed.length && at && failed.every((c) => isBlocked(c) && cacheOf(c.id))) {
+    return { kind: "old", text: `Pas en direct · ${fmtSync(at)}`, short: "Pas de mise à jour directe sur le web" };
   }
   if (failed.length) {
     const what = failed.length > 1 ? `${failed.length} agendas non mis à jour` : `« ${failed[0].name} » non mis à jour`;
@@ -639,6 +689,7 @@ window.addEventListener("online", () => {
 
 function render() {
   renderWeek();
+  renderWebNotice();
   renderDay();
   renderStatus();
   renderHomework();
@@ -1198,8 +1249,7 @@ function openLinks(urls) {
 
 els.backupExport.addEventListener("click", () => busy(els.backupExport, async () => {
   try {
-    const { settings, homework, absences } = state;
-    const saved = await invoke("export_backup", { content: makeBackup({ settings, homework, absences }) });
+    const saved = await invoke("export_backup", { content: makeBackup(state) });
     if (saved) toast(`Sauvegarde enregistrée${savedIn(saved)}. Elle contient tes liens d'agenda : garde-la pour toi.`);
   } catch (err) { toast(`Export impossible : ${err}`); }
 }));
@@ -1216,7 +1266,7 @@ const autoBackup = createAutoBackup({
     if (!isNative || !settings.autoBackup) return;
     if (!settings.calendars.length && !homework.length && !absences.length) return; // rien à protéger
     try {
-      const place = await invoke("auto_backup", { content: makeBackup({ settings, homework, absences }), first: !lastAutoBackup() });
+      const place = await invoke("auto_backup", { content: makeBackup(state), first: !lastAutoBackup() });
       autoBackupError = place ? "" : "Indisponible avant Android 10 : utilise « Exporter mes données ».";
       if (place) localStorage.setItem(AUTO_BACKUP_KEY, JSON.stringify({ at: new Date().toISOString(), place }));
     } catch (err) {
@@ -1252,9 +1302,9 @@ els.backupFile.addEventListener("change", async () => {
   } catch (err) { toast(err.message); return; }
   els.backupPrefs.checked = !state.settings.calendars.length; // app vide : on reprend tout
   const { stats } = mergeBackup(state, backup, mergeOptions());
-  els.backupInfo.textContent = `${backup.exportedAt ? `Sauvegarde du ${fmtTitle.format(wall(backup.exportedAt))}. ` : ""}Rien n'est supprimé ici ; si un élément existe des deux côtés, le plus récent est gardé.${backup.ignored ? ` ${backup.ignored} élément(s) illisible(s) ignoré(s).` : ""}`;
+  els.backupInfo.textContent = `${backup.exportedAt ? `Sauvegarde du ${fmtTitle.format(wall(backup.exportedAt))}. ` : ""}Rien n'est supprimé ici ; si un élément existe des deux côtés, le plus récent est gardé.${backup.ignored ? ` ${backup.ignored} élément(s) illisible(s) ignoré(s).` : ""}${isWeb && stats.calendars && backup.calendars.some((c) => !isFileUrl(c.url) && !backup.schedule.has(c.id)) ? " Elle ne contient pas les cours : si ton établissement bloque les sites web, refais l'export depuis l'application à jour, ou importe un fichier .ics." : ""}`;
   const line = (label, added, updated = 0) => `<li class="row"><span>${label}</span><span class="muted">${added} à ajouter${updated ? `, ${updated} à mettre à jour` : ""}</span></li>`;
-  setHtml(els.backupStats, line("Agendas", stats.calendars) + line("Devoirs", stats.homework, stats.homeworkUpdated) + line("Absences", stats.absences, stats.absencesUpdated));
+  setHtml(els.backupStats, line("Agendas", stats.calendars) + (stats.courses ? line("Cours enregistrés", stats.courses) : "") + line("Devoirs", stats.homework, stats.homeworkUpdated) + line("Absences", stats.absences, stats.absencesUpdated));
   els.backupSheet.showModal();
 });
 
@@ -1276,6 +1326,12 @@ els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async 
   }
   state.homework = merged.homework;
   state.absences = merged.absences;
+  Object.assign(state.cache.calendars, merged.restored); // affichés tout de suite, avant tout essai réseau
+  let message = "Données importées";
+  if (merged.stats.courses) {
+    try { await invoke("restore_cache", { entries: merged.restored }); }
+    catch (err) { message = `Données importées, mais les cours ne sont pas enregistrés sur cet appareil : ${err}`; }
+  }
   autoBackup.schedule();
   backup = null;
   els.backupSheet.close();
@@ -1288,7 +1344,7 @@ els.backupConfirm.addEventListener("click", () => busy(els.backupConfirm, async 
     render();
     refresh();
   }
-  toast("Données importées");
+  toast(message);
 }));
 
 // ---------------------------------------------------------------------------
@@ -2030,9 +2086,9 @@ function renderSettings() {
   setHtml(els.calList, cals.map((cal) => {
     const at = cacheOf(cal.id)?.fetchedAt;
     const err = state.errors.get(cal.id);
-    const badge = err ? `<span class="cal-alert">${isNetworkError(err) ? "Hors ligne" : "Erreur"}</span>` : "";
-    const reason = isNetworkError(err) ? "Serveur injoignable." : err?.split("\n")[0];
-    const sub = err ? `${reason}${at ? ` Données de ${fmtSync(new Date(at))}.` : ""}` : isFileUrl(cal.url) ? (at ? `Fichier importé ${fmtSync(new Date(at))}` : "Fichier à importer de nouveau") : at ? `Mis à jour ${fmtSync(new Date(at))}` : "Jamais synchronisé";
+    const badge = err ? `<span class="cal-alert">${isNetworkError(err) ? "Hors ligne" : isBlocked(cal) ? "Web" : "Erreur"}</span>` : "";
+    const reason = isBlocked(cal) ? "Mise à jour bloquée sur le web." : isNetworkError(err) ? "Serveur injoignable." : err?.split("\n")[0];
+    const sub = err ? `${reason}${at ? ` Données de ${fmtSync(new Date(at))}.` : ""}` : fromFile(cal) ? (at ? `Fichier importé ${fmtSync(new Date(at))}` : "Fichier à importer de nouveau") : at && cacheOf(cal.id).fromBackup ? `Repris de ta sauvegarde, ${fmtSync(new Date(at))}` : at ? `Mis à jour ${fmtSync(new Date(at))}` : "Jamais synchronisé";
     return `<li class="cal-row" data-css="--c:${esc(cal.color)}">
       <span class="cal-dot" aria-hidden="true"></span>
       <span class="row-text"><span>${esc(cal.name)}</span><small>${esc(sub)}</small></span>${badge}
@@ -2191,11 +2247,36 @@ for (const btn of document.querySelectorAll("[data-ics-import]")) {
   btn.addEventListener("click", () => { icsTarget = btn.dataset.icsImport; els.icsFile.click(); });
 }
 
+// Boutons de l'écran vide et du bandeau, redessinés à chaque rendu.
+let icsFor = ""; // identifiant de l'agenda à remplir
+document.addEventListener("click", (e) => {
+  const button = e.target.closest?.("[data-ics-for], [data-ics-download]");
+  if (!button) return;
+  const cal = state.settings.calendars.find((c) => c.id === (button.dataset.icsFor ?? button.dataset.icsDownload));
+  if (!cal) return;
+  if (button.dataset.icsDownload) { openLink(cal.url.replace(/^webcal:/i, "https:")); return; }
+  icsTarget = "calendar";
+  icsFor = cal.id;
+  els.icsFile.click();
+});
+
+/** Remplit un agenda depuis un fichier. Son lien reste : il servira dans l'application Android ou Windows. */
+async function fillCalendar(id, picked) {
+  if (state.syncing) { toast("Synchronisation en cours, réessaie dans un instant."); return; }
+  try { state.cache.calendars[id] = await invoke("import_ics", { id, ...picked }); }
+  catch (err) { toast(String(err)); return; }
+  state.errors.delete(id);
+  rebuild();
+  render();
+  toast("Emploi du temps importé");
+}
+
 els.icsFile.addEventListener("change", async () => {
   const file = els.icsFile.files[0];
   els.icsFile.value = "";
   if (!file) return;
   const picked = { url: FILE_URL + (file.name || "agenda.ics").slice(0, 100), bytes: new Uint8Array(await file.arrayBuffer()) };
+  if (icsTarget === "calendar") { await fillCalendar(icsFor, picked); return; }
   if (icsTarget === "editor") {
     pickedIcs = picked;
     els.calUrl.value = "";

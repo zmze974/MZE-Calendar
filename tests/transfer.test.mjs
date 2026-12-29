@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import qrcode from "../src/vendor/qrcode.js";
 import { manualRecord } from "../src/absences.js";
-import { LINK_PREFIX, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, makeBackup, mergeBackup, readBackup } from "../src/transfer.js";
+import { buildCourses } from "../src/schedule-time.js";
+import { LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_CHARS, MAX_SHARED, decodeHomework, encodeHomework, makeBackup, mergeBackup, readBackup } from "../src/transfer.js";
 
 const items = [{ subject: "R3.15 Réseaux", text: "TP « Wireshark » 🦈\nligne 2", day: "2027-01-08" }, { subject: "Anglais", text: "Exo", day: null }];
 
@@ -123,4 +124,58 @@ test("sauvegarde web : deux fichiers du même nom restent deux agendas", () => {
   assert.deepEqual(out.settings.calendars.map((c) => c.id), ["main", "ami"]);
   assert.deepEqual(out.absences.map((r) => r.calendarId), ["main", "ami"]);
   assert.equal(mergeBackup({ ...saved }, read, options).stats.calendars, 0); // réimport : pas de doublon
+});
+
+// ---------- Application native → version web, avec un établissement qui bloque les sites web ----------
+const course = (o = {}) => ({ uid: "u1", subject: "R3.15 Réseaux", courseType: "TP", location: "B12", details: ["G1", "DUPONT Jean"],
+  start: "2026-12-14T08:00:00+04:00", end: "2026-12-14T10:00:00+04:00", allDay: false, floating: false, slots: [[480, 590]], ...o });
+const ADE = "https://ade.univ-reunion.fr/jsp/x.ics";
+const cached = (courses, fetchedAt = "2026-12-14T07:00:00+04:00") => ({ fetchedAt, sourceUrl: ADE, courses });
+
+test("app native → web : les cours voyagent dans la sauvegarde et s'affichent sans réseau", () => {
+  const native = data({ settings: { ...prefs, calendars: [cal("main", ADE)] }, absences: [abs("main|u1|2026-12-14T08:00:00+04:00")], cache: { calendars: { main: cached([course()]) } } });
+  const text = makeBackup(native);
+  assert.equal(JSON.parse(text).version, 1); // les versions précédentes savent encore lire le fichier
+  const out = mergeBackup(data({ cache: { calendars: {} } }), readBackup(text, { files: true }), options);
+  assert.deepEqual(out.restored.main, { fetchedAt: "2026-12-14T07:00:00+04:00", sourceUrl: ADE, courses: [course()], fromBackup: true });
+  assert.equal(out.stats.courses, 1);
+  const [c] = buildCourses(out.settings.calendars[0], out.restored.main.courses);
+  assert.equal(c.session, "main|u1|2026-12-14T08:00:00+04:00"); // absences et devoirs restent rattachés
+});
+
+test("ancienne sauvegarde sans cours : toujours importable", () => {
+  const old = JSON.stringify({ app: "mze-calendar", type: "backup", version: 1, exportedAt: "2026-12-14T00:00:00.000Z", settings: { calendars: [cal("main", ADE)] }, homework: [], absences: [] });
+  const out = mergeBackup(data(), readBackup(old), options);
+  assert.deepEqual([out.settings.calendars.length, out.restored, out.stats.courses], [1, {}, 0]);
+});
+
+test("cours enregistrés : les plus récents gagnent, et suivent un agenda renommé", () => {
+  const text = makeBackup(data({ settings: { ...prefs, calendars: [cal("main", ADE)] }, cache: { calendars: { main: cached([course()]) } } }));
+  const merge = (local) => mergeBackup(data(local), readBackup(text), options).restored;
+  const here = (at) => ({ settings: { ...prefs, calendars: [cal("ici", ADE)] }, cache: { calendars: { ici: cached([course()], at) } } });
+  assert.deepEqual(merge(here("2026-12-15T07:00:00+04:00")), {});
+  assert.deepEqual(Object.keys(merge(here("2026-12-13T07:00:00+04:00"))), ["ici"]);
+  assert.deepEqual(Object.keys(merge({ settings: { ...prefs, calendars: [cal("main", "https://autre.fr/x")] } })), ["neuf"]);
+});
+
+test("cours enregistrés : contenu douteux écarté sans bloquer l'import", () => {
+  const raw = JSON.parse(makeBackup(data({ settings: { ...prefs, calendars: [cal("main", ADE), cal("b", "https://b.fr/x")] } })));
+  raw.schedule = { inconnu: cached([course()]), b: { fetchedAt: "hier", courses: [course()] }, main: cached([
+    course({ pirate: "<img>", slots: [[480, 590], [600, 10], "x"], details: [1, "ok"] }), course({ start: "demain" }), course({ end: "2026-12-01T00:00:00Z" }), null], "2999-01-01T00:00:00Z") };
+  const read = readBackup(JSON.stringify(raw));
+  assert.deepEqual([...read.schedule.keys()], ["main"]);
+  const { courses, fetchedAt } = read.schedule.get("main");
+  assert.deepEqual(courses, [course({ details: ["ok"] })]);
+  assert.ok(Date.parse(fetchedAt) <= Date.now());
+  assert.equal(read.ignored, 3);
+  for (const schedule of [null, [], "x", { main: null }, { main: { fetchedAt: "2026-12-14T00:00:00Z", courses: "x" } }]) {
+    assert.equal(readBackup(JSON.stringify({ ...raw, schedule })).schedule.size, 0);
+  }
+});
+
+test("un agenda démesuré n'empêche pas de réimporter la sauvegarde", () => {
+  const many = Array.from({ length: 19_000 }, (_, i) => course({ uid: `u${i}`, details: ["x".repeat(400)] }));
+  const text = makeBackup(data({ settings: { ...prefs, calendars: [cal("main", ADE), cal("b", "https://b.fr/x")] }, cache: { calendars: { main: cached(many), b: cached([course()]) } } }));
+  assert.ok(Buffer.byteLength(text) < MAX_BACKUP_BYTES);
+  assert.deepEqual([...readBackup(text).schedule.keys()], ["b"]);
 });

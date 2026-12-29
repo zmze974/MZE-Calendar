@@ -3,6 +3,15 @@
 Toutes les évolutions notables de Meridian (anciennement MZE Calendar) sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## 1.0.2
+
+### Corrigé
+- Passer de l'application Android ou Windows à la version web ne donne plus un emploi du temps vide. La sauvegarde `.json`, manuelle ou automatique, contient maintenant les derniers cours de chaque agenda : ils s'affichent dès l'import, même hors ligne ou si l'établissement bloque les sites web.
+- Version web : quand la mise à jour directe est bloquée, les cours restent affichés avec un bandeau discret et la date des données.
+- Version web : sans aucun cours enregistré, le message explique que les liens directs ADE marchent dans les applications Android et Windows, et propose d'importer un fichier `.ics` sans passer par les réglages.
+
+Les anciennes sauvegardes restent importables. Pour emporter tes cours, refais un export avec cette version.
+
 ## 1.0.1
 
 Mise à jour conseillée à tout le monde : elle corrige des pertes de données possibles.
