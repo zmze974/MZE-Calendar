@@ -13,8 +13,11 @@ cpSync(join(root, "src"), out, { recursive: true });
 cpSync(join(root, "web"), out, { recursive: true });
 cpSync(join(root, "LICENSE"), join(out, "LICENSE.txt"));
 
+const relay = env("ICS_PROXY_URL");
+if (relay && !/^(https:\/\/[^\s/?#]+|http:\/\/localhost(:\d+)?)\/?$/.test(relay)) throw new Error("ICS_PROXY_URL invalide : attendu https://nom.compte.workers.dev");
+
 // connect-src : les agendas sont hébergés par chaque établissement, à une adresse inconnue d'avance.
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'";
+const CSP = `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:${relay.startsWith("http:") ? ` ${new URL(relay).origin}` : ""}; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'`;
 const head = `<meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="${CSP}">
   <meta name="referrer" content="no-referrer">
@@ -32,7 +35,8 @@ writeFileSync(index, html.replace('<meta charset="utf-8">', () => head));
 
 const dsn = env("SENTRY_DSN");
 if (dsn && !parseDsn(dsn)) throw new Error("SENTRY_DSN invalide : attendu https://cle@hote/numero");
-writeFileSync(join(out, "config.js"), `export const SENTRY_DSN = ${JSON.stringify(dsn)};\n`);
+writeFileSync(join(out, "config.js"), `export const SENTRY_DSN = ${JSON.stringify(dsn)};\nexport const ICS_PROXY_URL = ${JSON.stringify(relay)};\n`);
+console.log(`Relais d'agendas : ${relay ? "activé" : "absent (pas de ICS_PROXY_URL)"}`);
 console.log(`Rapports d'erreur : ${dsn ? "activés" : "absents (pas de SENTRY_DSN)"}`);
 
 const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter((f) => f.isFile())

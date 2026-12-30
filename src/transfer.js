@@ -20,7 +20,7 @@ export const FILE_URL = "local:";
 export const isFileUrl = (url) => typeof url === "string" && url.startsWith(FILE_URL) && url.length > FILE_URL.length;
 
 /** Version web : le navigateur a refusé la lecture du lien (CORS). */
-export const WEB_BLOCKED = "Ton établissement empêche les sites web de lire cet agenda. Les liens directs ADE fonctionnent uniquement dans les applications Android (.apk) et Windows (.msi). Ici, télécharge le fichier .ics de ton agenda, puis importe-le.";
+export const WEB_BLOCKED = "Ton établissement empêche les sites web de lire cet agenda. Les liens directs ADE fonctionnent dans les applications Android (.apk) et Windows (.msi). Ici, télécharge le fichier .ics de ton agenda, puis importe-le.";
 
 /** Volumes horaires saisis à la main : « 2026-1 » (année, semestre) ou « custom » → heures. */
 export const MAX_PERIOD_HOURS = 3000;

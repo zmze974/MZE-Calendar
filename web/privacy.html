@@ -15,11 +15,11 @@
     <img src="icons/icon-192.png" width="56" height="56" alt="">
     <div>
       <h1>Confidentialité et mentions légales</h1>
-      <p>Meridian · mise à jour le 29 décembre 2026</p>
+      <p>Meridian · mise à jour le 30 décembre 2026</p>
     </div>
   </header>
   <main>
-    <p class="summary"><strong>En bref :</strong> tes données restent sur ton appareil. Pas de compte, pas de publicité, pas de statistiques. Le développeur ne reçoit ni tes agendas, ni tes devoirs, ni tes absences.</p>
+    <p class="summary"><strong>En bref :</strong> tes données restent sur ton appareil. Pas de compte, pas de publicité, pas de statistiques. Le développeur ne conserve ni tes agendas, ni tes devoirs, ni tes absences. Sur la version web seulement, un agenda bloqué par ton établissement peut passer par un relais, qui n'en garde rien.</p>
 
     <nav aria-label="Sommaire">
       <a href="#confidentialite">Confidentialité</a>
@@ -41,7 +41,8 @@
 
     <h3>Connexions internet</h3>
     <ul>
-      <li><strong>Tes agendas.</strong> L'application contacte directement l'adresse que tu as donnée. Comme pour toute visite, le serveur de ton établissement voit ton adresse IP, et sa propre politique s'applique.</li>
+      <li><strong>Tes agendas.</strong> Les applications Android et Windows contactent toujours directement l'adresse que tu as donnée. La version web essaie d'abord de faire pareil. Comme pour toute visite, le serveur de ton établissement voit ton adresse IP, et sa propre politique s'applique.</li>
+      <li><strong>Le relais de la version web.</strong> Beaucoup d'établissements empêchent les sites web de lire leurs agendas (blocage « CORS »). Dans ce cas uniquement, et si le relais est activé, la version web lui envoie le lien de l'agenda. Il télécharge le fichier <code>.ics</code> et te le renvoie aussitôt. Il ne stocke rien et n'enregistre aucun lien. Tes devoirs, tes absences et tes réglages n'y passent jamais. Il est hébergé par Cloudflare, qui traite ton adresse IP et la requête le temps de la transmettre : voir sa <a href="https://www.cloudflare.com/fr-fr/privacypolicy/" rel="noopener noreferrer">politique de confidentialité</a>. Pour l'éviter, importe un fichier <code>.ics</code> au lieu d'un lien, ou utilise l'application Android ou Windows. Son code est <a href="https://github.com/zmze974/Meridian/tree/main/proxy" rel="noopener noreferrer">public</a>.</li>
       <li><strong>La version web</strong> est hébergée par GitHub Pages. GitHub peut enregistrer l'adresse IP des visiteurs pour la sécurité du service : voir la <a href="https://docs.github.com/fr/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener noreferrer">déclaration de confidentialité de GitHub</a>.</li>
       <li><strong>Les liens que tu ouvres</strong>, par exemple dans l'onglet Campus, mènent à des sites indépendants.</li>
     </ul>
@@ -62,7 +63,7 @@
     <p>Les données restent jusqu'à ce que tu les effaces, avec <strong>Réglages → Réinitialiser mes données</strong>. Désinstaller l'application Android les supprime aussi. Les fichiers de sauvegarde, eux, restent dans leur dossier : supprime-les toi-même si tu n'en veux plus. Pour la version web, tu peux également effacer les données du site dans ton navigateur.</p>
 
     <h2 id="droits">Tes droits (RGPD)</h2>
-    <p>Tu peux consulter et corriger tes données dans l'application, les récupérer avec <strong>Exporter mes données</strong> et les effacer à tout moment. Comme le développeur ne reçoit pas ces données, il ne peut ni les consulter ni les supprimer à ta place.</p>
+    <p>Tu peux consulter et corriger tes données dans l'application, les récupérer avec <strong>Exporter mes données</strong> et les effacer à tout moment. Comme le développeur ne conserve pas ces données, il ne peut ni les consulter ni les supprimer à ta place.</p>
     <p>Une question ? Écris sur la <a href="https://github.com/zmze974/Meridian/issues" rel="noopener noreferrer">page de contact du projet</a>. Elle est publique : n'y mets pas d'information personnelle ni ton lien d'agenda. Tu peux aussi t'adresser à la <a href="https://www.cnil.fr" rel="noopener noreferrer">CNIL</a>.</p>
 
     <h2 id="mentions">Mentions légales</h2>
@@ -70,6 +71,7 @@
       <dt>Éditeur</dt><dd>zmze974, développeur indépendant, à titre non professionnel.</dd>
       <dt>Contact</dt><dd><a href="https://github.com/zmze974/Meridian/issues" rel="noopener noreferrer">github.com/zmze974/Meridian/issues</a></dd>
       <dt>Hébergeur</dt><dd>GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107, États-Unis.</dd>
+      <dt>Relais web</dt><dd>Cloudflare, Inc., 101 Townsend Street, San Francisco, CA 94107, États-Unis.</dd>
     </dl>
     <p>Meridian est un projet indépendant. Il n'est ni édité ni approuvé par l'Université de La Réunion, un IUT ou l'éditeur d'ADE. Les horaires affichés viennent de ton établissement : en cas de doute, son emploi du temps officiel fait foi.</p>
 

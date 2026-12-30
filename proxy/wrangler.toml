@@ -1,0 +1,11 @@
+name = "meridian-relay"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+# Les adresses demandées passent toujours par l'internet public.
+compatibility_flags = ["global_fetch_strictly_public"]
+workers_dev = true
+preview_urls = false
+
+# Aucun journal : les liens d'agenda sont personnels.
+[observability]
+enabled = false

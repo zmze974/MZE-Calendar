@@ -45,7 +45,7 @@ Un **méridien** relie les deux pôles et sert de repère aux fuseaux horaires. 
 |---|---|
 | ⚡ **Instantané** | L'emploi du temps s'affiche depuis le cache local, avant même le réseau |
 | 📴 **Hors-ligne** | Pas de réseau ? Les derniers cours restent visibles, jamais effacés |
-| 🔒 **Privé** | Aucun compte, aucun serveur, aucun traçage : tout reste sur ton appareil |
+| 🔒 **Privé** | Aucun compte, aucun traçage : tout reste sur ton appareil |
 | 🎓 **Universel** | Tout lien `.ics` : ADE, Celcat, Hyperplanning… |
 | 🪶 **Léger** | Application native Tauri : installeur Windows d'environ 2 Mo |
 | 🎨 **Épuré** | Design minimaliste inspiré d'iOS, thèmes sombre et clair |
@@ -66,9 +66,10 @@ Meridian est conçu pour ne collecter **aucune donnée personnelle**.
 
 | | |
 |---|---|
-| **Aucun serveur** | L'application fonctionne entièrement en local : pas de compte, pas de mesure d'audience, pas de publicité |
+| **Aucun compte** | L'application fonctionne entièrement en local : pas de compte, pas de mesure d'audience, pas de publicité |
 | **Données locales uniquement** | Agendas, réglages, cours, devoirs et absences restent sur ton appareil |
 | **Connexion à ton agenda** | Une requête HTTPS directe vers le serveur de ton établissement (celui de ton lien `.ics`). Comme pour toute connexion, ce serveur voit ton adresse IP et l'identifiant `Meridian/<version>` |
+| **Version web** | Si l'établissement bloque les sites web (CORS), le lien passe par un [relais sans journal ni stockage](proxy/README.md), hébergé par Cloudflare. Les applications Android et Windows restent 100 % directes |
 | **Rapports d'erreur** | Anonymes (Sentry), sans lien, cours, devoir ni absence. À couper dans Réglages |
 | **Effacement** | **Réglages → Réinitialiser mes données**. Les fichiers de sauvegarde que tu as gardés sont à supprimer à part |
 
@@ -95,6 +96,7 @@ Meridian/
 │   ├── src/ics_parser.rs # lecture .ics + fuseaux horaires
 │   ├── certs/            # certificats intermédiaires GÉANT embarqués
 │   └── icons/            # icônes Windows et Android
+├── proxy/                # relais CORS de la version web (Cloudflare Worker)
 ├── docs/                 # charte graphique, logo, captures
 └── .github/workflows/    # compilation des releases
 ```

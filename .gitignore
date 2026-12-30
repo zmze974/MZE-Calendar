@@ -26,5 +26,8 @@ keystore.properties
 # iOS hors périmètre V0.0.1
 src-tauri/icons/ios/
 
+# Déploiement du relais
+.wrangler/
+
 # Version web construite
 dist-web/

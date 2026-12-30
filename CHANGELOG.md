@@ -5,6 +5,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 
 ## À venir
 
+### Ajouté
+- Version web : un lien d'agenda bloqué par l'établissement (CORS) peut passer par un relais sans journal ni stockage, à déployer sur Cloudflare (`proxy/`). Sans relais, ou s'il est en panne, l'import d'un fichier `.ics` reste proposé. Android et Windows restent directs.
+
 ### Corrigé
 - Version web : si le stockage du navigateur ne répond plus, « Importer » ne tourne plus sans fin. L'application se reconnecte, puis affiche une erreur lisible si l'échec persiste.
 - Après l'import d'une sauvegarde, un seul message s'affiche : l'échec de la mise à jour en ligne n'apparaît plus par-dessus « Données importées ».

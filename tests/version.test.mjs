@@ -14,12 +14,12 @@ test("même version partout", () => {
 });
 
 test("HTML : un seul point d'entrée, aucun style en ligne, aucun DSN", () => {
-  for (const f of ["app.js", "platform.js", "web-backend.js", "transfer.js", "diagnostics.js"]) {
+  for (const f of ["app.js", "platform.js", "web-backend.js", "web-download.js", "transfer.js", "diagnostics.js"]) {
     const code = read(`src/${f}`);
     assert.doesNotMatch(code, /\.innerHTML\s*\+?=|insertAdjacentHTML|document\.write|\beval\(|new Function/, f);
     assert.doesNotMatch(code, /(?<!-)\bstyle="/, f);
   }
-  assert.match(read("src/config.js"), /SENTRY_DSN = "";/);
+  assert.match(read("src/config.js"), /SENTRY_DSN = "";\nexport const ICS_PROXY_URL = "";/);
 });
 
 test("HTML : toutes les balises et tous les attributs des gabarits sont autorisés", () => {
