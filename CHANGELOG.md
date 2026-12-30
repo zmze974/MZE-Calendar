@@ -3,6 +3,15 @@
 Toutes les évolutions notables de Meridian (anciennement MZE Calendar) sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
+## À venir
+
+### Corrigé
+- Version web : si le stockage du navigateur ne répond plus, « Importer » ne tourne plus sans fin. L'application se reconnecte, puis affiche une erreur lisible si l'échec persiste.
+- Après l'import d'une sauvegarde, un seul message s'affiche : l'échec de la mise à jour en ligne n'apparaît plus par-dessus « Données importées ».
+- L'état de la synchronisation s'affiche en bas de l'écran et ne recouvre plus le mois ni les boutons du haut.
+- Version web : « Importer un fichier .ics » est proposé sur tout écran sans cours, quelle que soit la raison (lien expiré, serveur trop lent, hors ligne, agenda venu d'un fichier).
+- Version web : après une réinitialisation, l'avertissement « cours de ta sauvegarde » réapparaît même s'il avait été fermé avant.
+
 ## 1.0.2
 
 ### Corrigé

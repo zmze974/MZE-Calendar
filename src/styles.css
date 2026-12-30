@@ -394,7 +394,10 @@ label.row { cursor: pointer; }
 .sync-progress.done .sync-track i { transition: transform .28s cubic-bezier(.6, 0, 1, 1); } /* fin accélérée */
 .sync-progress.failed .sync-track i { background: var(--warn); transition-duration: .2s; }
 .sync-progress.leaving { opacity: 0; }
+/* En bas, à la place des messages : ne recouvre jamais l'en-tête. Un message affiché passe devant. */
 .sync-label {
+  position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 16px + var(--safe-bottom));
+  transform: translateX(-50%);
   padding: 5px 12px;
   border-radius: 999px;
   background: var(--card-solid);
@@ -406,7 +409,7 @@ label.row { cursor: pointer; }
   max-width: calc(100% - 32px);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sync-label:empty { display: none; }
+.sync-label:empty, body:has(.toast.show) .sync-label { display: none; }
 
 /* ---------- Vue jour ---------- */
 
@@ -1078,7 +1081,7 @@ dialog[open] > .toast { left: 50%; bottom: calc(16px + var(--safe-bottom)); }
   #sideStatus { display: flex !important; margin: auto 4px 0; padding: 8px 10px; border-radius: 12px !important; line-height: 1.35; }
   #viewSchedule .status-row { display: none; } /* l'état est dans la barre latérale */
   .toast { left: calc(50% + var(--side-w) / 2); bottom: 24px; }
-  .sync-label { position: fixed; right: 24px; bottom: 24px; } /* ne recouvre pas la recherche */
+  .sync-label { left: auto; right: 24px; bottom: 24px; transform: none; }
 
   /* Vue semaine : remplit la hauteur de la fenêtre, défile si elle est trop basse */
   #viewSchedule.week-mode:not([hidden]) { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; }
@@ -1253,7 +1256,7 @@ dialog[open] > .toast { left: 50%; bottom: calc(16px + var(--safe-bottom)); }
 /* Le contenu et les messages restent au-dessus du bandeau. */
 .has-install .view { padding-bottom: calc(var(--tabbar-h) + 84px + var(--safe-bottom)); }
 .has-install .onboarding { padding-bottom: calc(100px + var(--safe-bottom)); }
-.has-install .toast { bottom: calc(var(--tabbar-h) + 88px + var(--safe-bottom)); }
+.has-install .toast, .has-install .sync-label { bottom: calc(var(--tabbar-h) + 88px + var(--safe-bottom)); }
 .has-install:has(#hwSelectBar:not([hidden])) .install-banner { display: none; }
 @media (max-width: 359px) { .install-banner img { display: none; } }
 @media (min-width: 600px) { .install-banner { width: 400px; margin: 0 auto; } }

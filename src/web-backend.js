@@ -21,26 +21,52 @@ const emit = (payload) => { for (const cb of listeners) cb({ event: "sync-progre
 const channel = globalThis.BroadcastChannel ? new BroadcastChannel(`${DB_NAME}-data`) : null;
 const changed = () => channel?.postMessage("changed");
 
+// Un navigateur peut couper la connexion au stockage (iPhone, au retour d'une autre application)
+// sans jamais répondre ensuite : toute attente est limitée, puis tentée une fois sur une connexion neuve.
+const STORAGE_TIMEOUT_MS = 8000;
+const LOST = Symbol("connexion au stockage perdue");
+
 let opening = null;
 function database() {
   opening ??= new Promise((resolve, reject) => {
+    const forget = () => { opening = null; };
+    const timer = setTimeout(() => { forget(); reject(LOST); }, STORAGE_TIMEOUT_MS);
     const req = indexedDB.open(DB_NAME, 1);
     req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => { opening = null; reject("Stockage indisponible : quitte la navigation privée puis réessaie."); };
+    req.onsuccess = () => { clearTimeout(timer); req.result.onclose = forget; resolve(req.result); };
+    req.onerror = () => { clearTimeout(timer); forget(); reject("Stockage indisponible : quitte la navigation privée puis réessaie."); };
   });
   return opening;
 }
 
-/** Une transaction : ce que `work` demande est écrit en entier, ou pas du tout. */
-async function transaction(mode, work) {
+async function attempt(mode, work) {
   const db = await database();
+  const drop = () => { opening = null; try { db.close(); } catch {} };
+  let tx;
+  try { tx = db.transaction(STORE, mode); } catch { drop(); throw LOST; } // connexion déjà fermée
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE, mode);
-    const req = work(tx.objectStore(STORE));
-    tx.oncomplete = () => resolve(req?.result);
-    tx.onabort = tx.onerror = () => reject(tx.error?.name === "QuotaExceededError" ? "Espace de stockage plein sur cet appareil." : "Enregistrement impossible sur cet appareil.");
+    const timer = setTimeout(() => {
+      reject(LOST);
+      try { tx.abort(); } catch {} // rien ne doit s'écrire après coup
+      drop();
+    }, STORAGE_TIMEOUT_MS);
+    const fail = () => { clearTimeout(timer); reject(tx.error?.name === "QuotaExceededError" ? "Espace de stockage plein sur cet appareil." : "Enregistrement impossible sur cet appareil."); };
+    tx.oncomplete = () => { clearTimeout(timer); resolve(req?.result); };
+    tx.onabort = tx.onerror = fail;
+    let req;
+    try { req = work(tx.objectStore(STORE)); } catch { try { tx.abort(); } catch {} fail(); }
   });
+}
+
+/** Une transaction : ce que `work` demande est écrit en entier, ou pas du tout. `work` peut être rejoué. */
+async function transaction(mode, work) {
+  for (let last = false; ; last = true) {
+    try { return await attempt(mode, work); }
+    catch (err) {
+      if (err !== LOST) throw err;
+      if (last) throw "Le stockage de cet appareil ne répond pas : ferme l'application, rouvre-la, puis réessaie.";
+    }
+  }
 }
 const read = async (key, fallback) => (await transaction("readonly", (s) => s.get(key))) ?? fallback;
 /** Enregistre `mine`, fusionné avec ce qu'un autre onglet a pu écrire depuis `base`. Retourne le résultat. */
@@ -49,7 +75,7 @@ async function save(key, mine, base, merge) {
   await transaction("readwrite", (s) => {
     const req = s.get(key);
     req.onsuccess = () => {
-      if (base && req.result) out = merge(base, mine, req.result);
+      out = base && req.result ? merge(base, mine, req.result) : mine;
       s.put(out, key);
     };
   });
