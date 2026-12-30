@@ -18,6 +18,8 @@ La seconde commande affiche l'adresse du relais, par exemple `https://meridian-r
 
 ## Activer dans la version web
 
+Le site publié utilise par défaut `https://meridian-relay.zmze974.workers.dev` (valeur dans `.github/workflows/pages.yml`). Pour un autre relais :
+
 1. GitHub → **Settings → Secrets and variables → Actions → Variables** : crée `ICS_PROXY_URL` avec cette adresse.
 2. **Actions → Site web (PWA) → Run workflow**, depuis `main`.
 

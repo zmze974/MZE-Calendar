@@ -27,7 +27,7 @@ jobs:
       - run: npm run build:web
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
-          ICS_PROXY_URL: ${{ vars.ICS_PROXY_URL }} # voir proxy/README.md
+          ICS_PROXY_URL: ${{ vars.ICS_PROXY_URL || 'https://meridian-relay.zmze974.workers.dev' }} # voir proxy/README.md
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with: { path: dist-web }
 
