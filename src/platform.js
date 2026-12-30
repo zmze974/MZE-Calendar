@@ -1,6 +1,8 @@
 // Une seule interface, trois environnements : application Tauri, version web (PWA),
 // et démonstration avec des données factices (« ?demo » dans un navigateur).
 
+import { keepUpdated } from "./update.js";
+
 export const isNative = Boolean(window.__TAURI__);
 export const isWeb = !isNative;
 export const isStandalone = isWeb && (["standalone", "fullscreen", "minimal-ui"].some((m) => matchMedia(`(display-mode: ${m})`).matches) || navigator.standalone === true);
@@ -28,5 +30,5 @@ document.documentElement.classList.toggle("web", isWeb);
 
 // Hors-ligne : seulement sur le site construit par scripts/build-web.mjs.
 if (isWeb && !demo && document.querySelector('link[rel="manifest"]') && "serviceWorker" in navigator) {
-  navigator.serviceWorker.register("sw.js", { scope: "./", updateViaCache: "none" }).catch(() => {});
+  keepUpdated(navigator.serviceWorker);
 }

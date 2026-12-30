@@ -9,9 +9,9 @@ const CACHE = `${PREFIX}__VERSION__`;
 const FILES = __FILES__;
 
 self.addEventListener("install", (e) => {
-  // Tout ou rien. Pas de skipWaiting : une page ouverte garde une version cohérente,
-  // la nouvelle s'active à la prochaine ouverture de l'application.
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))));
+  // Tout ou rien, puis activation immédiate : sinon, un seul onglet oublié bloque la mise à jour.
+  // La page se recharge ensuite toute seule au bon moment (src/update.js).
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {

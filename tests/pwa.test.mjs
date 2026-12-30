@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { canReload } from "../src/update.js";
 
 const web = new URL("../web/", import.meta.url);
 const SITE = "https://zmze974.github.io/Meridian/";
@@ -33,4 +34,14 @@ test("manifeste : aperçus acceptés par Chrome, mobile et PC", () => {
   }
   assert.deepEqual([...forms].sort(), ["narrow", "wide"]);
   assert.ok(manifest.description.length <= 132);
+});
+
+test("mise à jour : activée sans attendre, rechargée seulement quand rien n'est en cours", () => {
+  assert.match(readFileSync(new URL("sw.js", web), "utf8"), /addAll\([\s\S]*?\.then\(\(\) => self\.skipWaiting\(\)\)/);
+  const idle = { dialog: false, typed: false, message: false, picking: false, touched: false, hidden: false, age: 3000 };
+  assert.ok(canReload(idle));
+  assert.ok(canReload({ ...idle, touched: true, hidden: true, age: 1e6 }));
+  assert.ok(!canReload({ ...idle, touched: true }));
+  assert.ok(!canReload({ ...idle, age: 60_000 }));
+  for (const busy of ["dialog", "typed", "message", "picking"]) assert.ok(!canReload({ ...idle, hidden: true, [busy]: true }), busy);
 });
