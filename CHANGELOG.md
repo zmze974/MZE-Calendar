@@ -6,6 +6,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 ## À venir
 
 ### Ajouté
+- Campus : les événements, les actualités et les dons du sang sur les campus sont relevés tout seuls tous les deux jours sur les sites de l'université, de l'IUT et de l'EFS.
+- Campus : un événement terminé est grisé le lendemain, puis disparaît le jour suivant. Une actualité reste un mois.
+- Après une suppression, une barre montre le temps restant pour toucher « Annuler ».
+- Réglages : « Signaler un problème » ouvre la page de signalement sur GitHub.
+- Questions : les seuils d'absence de 5 % et 10 % sont présentés comme ceux de l'IUT de La Réunion.
 - Version web : un lien d'agenda bloqué par l'établissement (CORS) peut passer par un relais sans journal ni stockage, à déployer sur Cloudflare (`proxy/`). Sans relais, ou s'il est en panne, l'import d'un fichier `.ics` reste proposé. Android et Windows restent directs.
 
 ### Corrigé

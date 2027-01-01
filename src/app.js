@@ -3,6 +3,7 @@ import { createAutoBackup } from "./auto-backup.js";
 import { createBack, watchHistory } from "./back.js";
 import { install, invoke, isIos, isNative, isStandalone, isWeb, listen } from "./platform.js";
 import { setHtml } from "./dom.js";
+import { freshness, readCampus } from "./campus.js";
 import { MAX_REPORTS, beforeSend, makeEvent, reportText, systemName } from "./diagnostics.js";
 import { buildIcs, lastDay } from "./ics-export.js";
 import { MAX_MANUAL_HOURS, STATUS, currentSemester, semesters, bySubject, courseHours, durationMs, filterRecords, findRecord, isAbsence, isManual, manualRecord, parseHours, quotas, setRecord, totals } from "./absences.js";
@@ -14,6 +15,8 @@ import qrcode from "./vendor/qrcode.js";
 import { buildCourses, followDay, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
 const VERSION = "1.0.2"; // vérifié par tests/version.test.mjs
+const CAMPUS_URL = "https://zmze974.github.io/Meridian/campus-live.json";
+const ISSUES_URL = "https://github.com/zmze974/Meridian/issues/new";
 const PRIVACY_URL = "https://zmze974.github.io/Meridian/privacy.html";
 const DAY_MS = 86_400_000;
 const STALE_MS = 30 * 60_000;            // rafraîchissement auto normal
@@ -59,7 +62,7 @@ const els = Object.fromEntries([
   "shareSheet", "shareInfo", "shareQr", "shareQrHint", "shareCode", "shareCopy", "shareSend",
   "receiveSheet", "receiveForm", "receiveCode", "receiveError", "receiveList", "receiveAdd",
   "backupExport", "backupFile", "backupSheet", "backupInfo", "backupStats", "backupPrefs", "backupConfirm",
-  "onboardingDownload", "calDownload", "calFile", "icsFile", "autoBackupRow", "optAutoBackup", "autoBackupInfo", "installSheet", "installTitle", "installWhere", "installBanner", "installClose", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic",
+  "onboardingDownload", "calDownload", "calFile", "icsFile", "autoBackupRow", "optAutoBackup", "autoBackupInfo", "installSheet", "installTitle", "installWhere", "installBanner", "installClose", "privacyLink", "crashRow", "networkInfo", "optCrashReports", "copyDiagnostic", "reportIssue",
   "optExportCampus", "optAnimations", "animationsHint", "sideStatus", "syncState", "calList", "addCalBtn", "optHidePast", "optFixTimes", "optShowWeekend", "optLowData", "lastSync", "resetBtn",
   "calEditor", "calEditorTitle", "calForm", "calName", "calUrl", "calColors", "calError", "calSave", "calDelete",
   "courseSheet", "courseTitle", "courseInfo", "copyCourse", "shareCourse", "courseHwList", "hwForm", "hwText", "hwDue",
@@ -745,7 +748,7 @@ async function busy(btn, action) {
   try { await action(); } finally { btn.removeAttribute("aria-busy"); }
 }
 
-/** Bandeau du bas ; `undo` ajoute un bouton « Annuler », visible 5 secondes. */
+/** Bandeau du bas ; `undo` ajoute un bouton « Annuler » et une barre qui montre le temps restant (UNDO_MS). */
 function toast(msg, undo = null) {
   const text = document.createElement("span");
   text.textContent = msg;
@@ -759,7 +762,9 @@ function toast(msg, undo = null) {
     btn.className = "text-btn";
     btn.textContent = "Annuler";
     btn.addEventListener("click", () => { btn.disabled = true; hide(); undo(); }, { once: true });
-    els.toast.append(btn);
+    const time = document.createElement("i"); // recréée à chaque fois : la barre repart de zéro
+    time.className = "toast-time";
+    els.toast.append(btn, time);
   }
   els.toast.classList.toggle("has-action", !!undo);
   els.toast.classList.add("show");
@@ -1700,7 +1705,7 @@ function switchTab(tab) {
   state.tab = tab;
   for (const [name, [view]] of Object.entries(TABS)) view.hidden = name !== tab;
   if (tab === "settings") renderSettings();
-  if (tab === "campus") renderCampus();
+  if (tab === "campus") { renderCampus(); refreshCampus(); }
   if (tab === "absences") renderAbsences();
   for (const t of document.querySelectorAll(".tab")) {
     if (t.dataset.tab === tab) t.setAttribute("aria-current", "page");
@@ -1790,20 +1795,21 @@ if (isNative) {
 }
 
 // ---------------------------------------------------------------------------
-// Campus (src/campus.json, livré avec l'application)
+// Campus (relevé publié par le site tous les deux jours : scripts/campus.mjs)
 // ---------------------------------------------------------------------------
 
 const isDateOnly = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value ?? "");
 /** « 2027-02-15 » est une date locale, pas minuit UTC. */
 const campusDate = (value) => (isDateOnly(value) ? new Date(`${value}T00:00:00`) : wall(value));
 
-/** Événements : à venir, le plus proche d'abord. News : la plus récente d'abord. */
+/** Événements : à venir, le plus proche d'abord. News : la plus récente d'abord. Ce qui vient de finir est grisé un jour. */
 function campusItems(type) {
   const today = startOfDay(nowWall());
   const items = state.campus.items.filter((x) => x.type === type)
-    .map((x) => ({ ...x, s: campusDate(x.start), e: campusDate(x.end ?? x.start), allDay: isDateOnly(x.start) }));
+    .map((x) => ({ ...x, s: campusDate(x.start), e: campusDate(x.end ?? x.start), allDay: isDateOnly(x.start) }))
+    .map((x) => ({ ...x, fresh: freshness(type, startOfDay(x.e), today) })).filter((x) => x.fresh);
   return type === "event"
-    ? items.filter((x) => x.e >= today).sort((a, b) => a.s - b.s)
+    ? items.sort((a, b) => (a.fresh === "past") - (b.fresh === "past") || a.s - b.s)
     : items.sort((a, b) => b.s - a.s);
 }
 
@@ -1815,14 +1821,16 @@ function campusWhen(x) {
 
 function campusCard(x) {
   let alert = "";
-  if (x.deadline) {
+  if (x.fresh === "past") {
+    if (x.type === "event") alert = `<p class="campus-date">${x.deadline ? "Date limite passée" : "Terminé"}</p>`;
+  } else if (x.deadline) {
     const days = Math.round((x.s - startOfDay(nowWall())) / DAY_MS);
     const left = days > 1 ? `J-${days}` : days === 1 ? "demain" : "aujourd'hui";
     alert = `<p class="campus-date campus-deadline">Date limite : ${left}</p>`;
   }
   const link = x.url
     ? `<button type="button" class="text-btn small" data-url="${esc(x.url)}" aria-label="${esc(`En savoir plus : ${x.title}, ${x.campus} (ouvre le navigateur)`)}">En savoir plus</button>` : "";
-  return `<li class="card campus-card">
+  return `<li class="card campus-card${x.fresh === "past" ? " past" : ""}">
     <div class="campus-day" aria-hidden="true"><strong>${x.s.getDate()}</strong><span>${esc(fmtMonthShort.format(x.s))}</span></div>
     <div class="campus-body">
       <h2>${esc(x.title)}</h2>
@@ -1837,18 +1845,36 @@ function renderCampus() {
   const items = campusItems(state.campusFilter);
   if (!items.length) {
     setHtml(els.campusView, `<div class="empty-state">${ICON_CAL}<strong>${state.campusFilter === "event" ? "Aucun événement à venir" : "Aucune actualité"}</strong>
-      <span>De nouvelles infos arriveront avec une prochaine mise à jour de l'application.</span></div>`);
+      <span>${state.campus.updatedAt ? "Les prochaines infos s'afficheront ici toutes seules." : "Les infos se chargent avec internet. Si rien n'arrive, rouvre cet onglet une fois connecté."}</span></div>`);
     return;
   }
   setHtml(els.campusView, `<ul class="campus-grid">${items.map(campusCard).join("")}</ul>
-    <p class="footer muted">Source : univ-reunion.fr · infos relevées le ${esc(fmtDay.format(campusDate(state.campus.updatedAt)))}</p>`);
+    <p class="footer muted">Sources : Université, IUT et EFS · infos relevées le ${esc(fmtDay.format(campusDate(state.campus.updatedAt)))}</p>`);
 }
 
-async function loadCampus() {
+const CAMPUS_KEY = "meridian-campus"; // dernier relevé, pour le hors-ligne
+try { useCampus(JSON.parse(localStorage.getItem(CAMPUS_KEY))); } catch {}
+
+/** Garde le relevé le plus récent. */
+function useCampus(data) {
+  const fresh = readCampus(data);
+  if (!fresh || fresh.updatedAt <= (state.campus.updatedAt ?? "")) return false;
+  state.campus = fresh;
+  return true;
+}
+
+/** À l'ouverture de l'onglet Campus ou à l'export, si le relevé a deux jours ou plus. Sans réseau, on garde le dernier. */
+async function refreshCampus() {
+  if (refreshCampus.busy || startOfDay(nowWall()) - campusDate(state.campus.updatedAt ?? "2000-01-01") < 2 * DAY_MS) return;
+  refreshCampus.busy = true;
   try {
-    const data = await (await fetch("campus.json")).json();
-    if (Array.isArray(data.items)) state.campus = data;
-  } catch {}
+    const res = await fetch(isNative ? CAMPUS_URL : "campus-live.json", { cache: "no-cache", signal: AbortSignal.timeout(15_000) });
+    const data = res.ok ? await res.json() : null;
+    if (useCampus(data)) {
+      try { localStorage.setItem(CAMPUS_KEY, JSON.stringify(state.campus)); } catch {}
+      if (state.tab === "campus") renderCampus();
+    }
+  } catch {} finally { refreshCampus.busy = false; }
 }
 
 for (const radio of document.querySelectorAll('input[name="campusFilter"]')) {
@@ -1877,7 +1903,7 @@ function exportEvents(withCampus) {
     });
   }
   if (withCampus) {
-    for (const x of campusItems("event")) {
+    for (const x of campusItems("event").filter((i) => i.fresh === "on")) {
       events.push({
         id: `campus-${x.id}`, title: x.deadline ? `Date limite : ${x.title}` : x.title, description: x.summary,
         location: x.campus, url: x.url, start: x.allDay ? x.s : toInstant(x.s), end: x.allDay ? x.e : toInstant(x.e), allDay: x.allDay,
@@ -1888,6 +1914,7 @@ function exportEvents(withCampus) {
 }
 
 async function exportIcs() {
+  if (els.optExportCampus.checked) await refreshCampus();
   const { events, undated } = exportEvents(els.optExportCampus.checked);
   if (!events.length) {
     toast(undated ? "Tes devoirs n'ont pas encore de date : rien à exporter" : "Aucun devoir à exporter pour l'instant");
@@ -2305,6 +2332,7 @@ async function openLink(url) {
   try { await invoke("open_link", { url }); } catch (err) { toast(`Impossible d'ouvrir le lien : ${err}`); }
 }
 
+els.reportIssue.addEventListener("click", () => openLink(ISSUES_URL));
 els.privacyLink.addEventListener("click", () => openLink(isNative ? PRIVACY_URL : new URL("privacy.html", location.href).href));
 
 // ---------- Rapports d'erreur anonymes ----------
@@ -2340,7 +2368,7 @@ async function startCrashReports() {
   settingsLoaded = true;
   try { crashActive = await invoke("crash_reports_available"); } catch {}
   els.crashRow.hidden = !crashActive;
-  if (crashActive) els.networkInfo.textContent = "Sans compte, sans pub, sans statistiques. L'application se connecte aux adresses de tes agendas, et peut envoyer les rapports d'erreur ci-dessous.";
+  if (crashActive) els.networkInfo.textContent = "Sans compte, sans pub, sans statistiques. L'application se connecte aux adresses de tes agendas et au site de Meridian (infos Campus), et peut envoyer les rapports d'erreur ci-dessous.";
   try {
     const location = await invoke("take_crash"); // arrêt brutal du moteur Rust la fois précédente
     if (location) recordCrash(Object.assign(new Error(location), { name: "RustPanic", stack: "" }));
@@ -2818,7 +2846,6 @@ async function reloadStore() {
 
 async function boot() {
   try { setMode(localStorage.getItem(VIEW_KEY)); } catch { setMode("week"); }
-  await loadCampus();
   await loadStore();
   startCrashReports();
   applyTheme(state.settings.theme === "light" ? "light" : "dark");

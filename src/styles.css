@@ -718,6 +718,11 @@ dialog[open] > .toast { left: 50%; bottom: calc(16px + var(--safe-bottom)); }
 .toast.has-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 4px 8px 4px 16px; font-size: 15px; visibility: hidden; }
 .toast.has-action.show { visibility: visible; pointer-events: auto; }
 .toast .text-btn { font-size: 15px; }
+/* Temps restant pour annuler : même durée que UNDO_MS (src/undo.js). */
+.toast.has-action { overflow: hidden; }
+.toast-time { position: absolute; inset: auto 0 0; height: 3px; background: var(--accent); transform-origin: left; animation: toast-time 5s linear forwards; }
+.no-motion .toast-time { animation: toast-time 5s steps(5) forwards !important; } /* sans animation : un cran par seconde */
+@keyframes toast-time { to { transform: scaleX(0); } }
 
 /* ---------- Pastille « Aujourd'hui » ---------- */
 
@@ -830,6 +835,7 @@ dialog[open] > .toast { left: 50%; bottom: calc(16px + var(--safe-bottom)); }
 .campus-day { display: grid; align-content: start; justify-items: center; }
 .campus-day strong { font-size: 26px; font-weight: 600; line-height: 28px; font-variant-numeric: tabular-nums; }
 .campus-day span { font-size: 13px; color: var(--muted); }
+.campus-card.past { opacity: .5; filter: grayscale(1); }
 .campus-body { min-width: 0; display: grid; align-content: start; gap: 4px; }
 .campus-date { font-size: 13px; line-height: 20px; color: var(--muted); }
 .campus-deadline { color: var(--warn); font-weight: 600; }

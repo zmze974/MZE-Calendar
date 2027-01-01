@@ -6,6 +6,8 @@ on:
   push:
     branches: [main, "beta/**"]
     paths: ["src/**", "web/**", "scripts/**", "tests/**", "proxy/**", "LICENSE", "package.json", ".github/workflows/pages.yml"]
+  schedule:
+    - cron: "41 1 */2 * *" # tous les deux jours, 5 h 41 à La Réunion : infos Campus à jour
   workflow_dispatch:
 
 permissions:
@@ -28,6 +30,10 @@ jobs:
         env:
           SENTRY_DSN: ${{ secrets.SENTRY_DSN }}
           ICS_PROXY_URL: ${{ vars.ICS_PROXY_URL || 'https://meridian-relay.zmze974.workers.dev' }} # voir proxy/README.md
+      # Après la construction : ce fichier change souvent et ne doit pas relancer l'installation de la PWA.
+      # Un envoi de code se publie même si le relevé échoue.
+      - run: node scripts/campus.mjs dist-web/campus-live.json
+        continue-on-error: ${{ github.event_name != 'schedule' }}
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with: { path: dist-web }
 
