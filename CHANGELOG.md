@@ -3,7 +3,7 @@
 Toutes les évolutions notables de Meridian (anciennement MZE Calendar) sont listées ici.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions selon [SemVer](https://semver.org/lang/fr/).
 
-## À venir
+## 1.0.3
 
 ### Ajouté
 - Campus : les événements, les actualités et les dons du sang sur les campus sont relevés tout seuls tous les deux jours sur les sites de l'université, de l'IUT et de l'EFS.
@@ -11,7 +11,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), ver
 - Après une suppression, une barre montre le temps restant pour toucher « Annuler ».
 - Réglages : « Signaler un problème » ouvre la page de signalement sur GitHub.
 - Questions : les seuils d'absence de 5 % et 10 % sont présentés comme ceux de l'IUT de La Réunion.
-- Version web : un lien d'agenda bloqué par l'établissement (CORS) peut passer par un relais sans journal ni stockage, à déployer sur Cloudflare (`proxy/`). Sans relais, ou s'il est en panne, l'import d'un fichier `.ics` reste proposé. Android et Windows restent directs.
+- Version web : un lien d'agenda bloqué par l'établissement (CORS) peut passer par un relais sans journal ni stockage (`proxy/`). S'il est en panne, l'import d'un fichier `.ics` reste proposé. Android et Windows restent directs.
 
 ### Corrigé
 - Version web : la nouvelle version s'installe toute seule. Un onglet resté ouvert ne bloque plus la mise à jour, et l'application se recharge quand rien n'est en cours.

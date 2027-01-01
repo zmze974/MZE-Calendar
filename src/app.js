@@ -14,7 +14,7 @@ import { WEB_BLOCKED, FILE_URL, LINK_PREFIX, MAX_BACKUP_BYTES, MAX_CODE, MAX_QR_
 import qrcode from "./vendor/qrcode.js";
 import { buildCourses, followDay, now as nowWall, setZone, toInstant, wall } from "./schedule-time.js";
 
-const VERSION = "1.0.2"; // vérifié par tests/version.test.mjs
+const VERSION = "1.0.3"; // vérifié par tests/version.test.mjs
 const CAMPUS_URL = "https://zmze974.github.io/Meridian/campus-live.json";
 const ISSUES_URL = "https://github.com/zmze974/Meridian/issues/new";
 const PRIVACY_URL = "https://zmze974.github.io/Meridian/privacy.html";
